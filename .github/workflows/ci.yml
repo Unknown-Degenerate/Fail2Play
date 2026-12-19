@@ -9,6 +9,7 @@ jobs:
       - run: cargo test
       - run: python3 tests/test_scores.py
       - run: python3 tests/test_game_scores.py
+      - run: python3 tests/test_verify_persistence.py
       - run: python3 tests/test_rogue_access_contract.py
       - run: sh tests/test_cpu_quota.sh
       - run: python3 tests/test_pty.py

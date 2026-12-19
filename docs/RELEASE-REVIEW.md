@@ -202,7 +202,46 @@ also updated. Main remains eec20991 and must be merged through review.
   legacy requests. No socket, process, filesystem or arbitrary ioctl allowance
   was added. See the upstream change:
   https://sourceware.org/pipermail/glibc-cvs/2025q2/088702.html
-- [ ] RC3 actual adapter probes, all three native SSH CI jobs, remaining
-  complete CI matrix and release gates. Verify both old and new terminal
-  interfaces; the external probes now exercise termios2 even on old glibc
-  and independently assert terminal injection ioctl denial.
+- [x] RC3 exact commit ba5dfa6a82a5ec03b8449d1e7f6eee778d35f904:
+  [CI run 50544909584](https://github.com/Unknown-Degenerate/Fail2Play/actions/runs/50544909584)
+  completed successfully, 12/12 jobs (Rust, eight built-in container SSH games,
+  and three native engine jobs). Both native confinement probes passed after
+  the termios2 correction.
+- [x] Operator confirmed the 2.20-core hard cgroup quota on 22 logical CPUs
+  and completed six 32-bot, 60-second in-container runs with zero errors.
+  Peak measured game-adapter CPU was 0.354% of host. All 192 requested bots
+  were active across the sequential workloads. See [benchmark results](BOT-BENCHMARK.md).
+- [ ] Whole-service CPU/SSH and Minecraft impact on the target deployment;
+  a game-adapter benchmark is not whole-container usage sampling.
+- [ ] Verify actual existing SQLite data and persistence on the operator's
+  idle service. Offline schema migration fixtures passed in RC3 CI.
+
+## Backups and final promotion
+
+Run from the repository, against the existing idle test service:
+
+```sh
+python3 tests/test_verify_persistence.py
+python3 scripts/verify-persistence.py --restart
+```
+
+The script checks actual SQLite online backups, including committed WAL data,
+in a private directory under ~/Fail2Play-backups. It checks schema, counts,
+integrity, and logical equality across an optional service restart. It
+does not export IP-linked rows to the terminal, modify source databases, or
+delete named volumes. A world database that does not exist is explicitly
+skipped; open the corresponding game once if that state must be validated.
+Do not restart while visitors are connected. Ephemeral matchmaking is
+intentionally not backed up. Backup files contain private player data.
+The restart comparison does not prove migration of an actual older world;
+retain pre-upgrade backups and test old schema copies separately.
+
+Main is still eec20991, four README-only commits ahead of the common ancestor,
+30 commits behind the RC3 integration branch (checked at RC3). The new root
+README keeps main's historical measurements in BOT-BENCHMARK.md. Review
+the intentional README resolution when merging; retain all game branches.
+
+Before tagging v1.0.0, complete the remaining checks explicitly. Public
+network exposure, real SSH separation, host keys, licensing/source
+distribution and Minecraft impact are deployment gates, not implied by green CI
+or these game benchmarks.

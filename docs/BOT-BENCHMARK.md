@@ -91,3 +91,27 @@ Raw host testing is not capped by Docker's 10% policy. Use the Docker
 command to observe behavior under the service quota. A separate
 whole-container measurement is needed to verify the complete SSH service's
 aggregate CPU and memory use; this in-process test is not that measurement.
+
+## RC3 measured results (operator report, 2026-12-19)
+
+Docker cgroup v2 showed `220000 100000` (2.20 CPU cores, 10% of the
+22-core host). Each game had 32 requested, started and active bots;
+zero errors in all six runs. Games ran one at a time, not concurrently.
+
+| Game | Wall s | CPU s | One core | Host CPU |
+|---|---:|---:|---:|---:|
+| Block-Tarpit | 60.179 | 2.976 | 4.95% | 0.225% |
+| The Counter | 60.057 | 4.130 | 6.88% | 0.313% |
+| Packet Paddle | 60.503 | 4.082 | 6.75% | 0.307% |
+| Brute Force Bricks | 60.005 | 4.668 | 7.78% | 0.354% |
+| Packet Crossing | 60.004 | 1.723 | 2.87% | 0.131% |
+| Port Invaders | 60.004 | 1.703 | 2.84% | 0.129% |
+
+These figures come from the reported process CPU clock, not a cgroup
+usage sampling interval. The cgroup setting itself was verified.
+Native roguelikes, live SSH encryption/transport, production score writes,
+and shared Minecraft host performance are not measured by these results.
+
+Historical v0.14.0 (28 runs without worker errors on the same 22-logical-CPU
+host; 32 bots each): Block-Tarpit 0.31%, The Counter 0.37%,
+Packet Paddle 0.37%, Brute Force Bricks 0.19% host CPU.

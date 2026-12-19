@@ -380,5 +380,9 @@ See [release review](RELEASE-REVIEW.md).
   used by glibc 2.42 and newer while retaining the legacy requests.
 - Explicitly test all four termios2 requests and denial of TIOCSTI and
   TIOCLINUX. Keep filesystem, network, process and other syscall restrictions.
-- Full RC3 CI, aggregate container CPU, persistence and deployment gates
-  remain pending before the stable tag.
+- RC3 CI passed all 12 jobs (50544909584), including all eleven game containers.
+- Operator confirmed the 10% cgroup setting and six 32-bot workloads, all
+  active and zero errors; maximum measured adapter load 0.354% host CPU.
+- Existing database backup/restart verification and deployment-specific gates
+  remain before stable promotion. No further games or bot calibration planned
+  for v1.0.

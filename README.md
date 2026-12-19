@@ -1,6 +1,6 @@
 # Fail2Play
 
-**v1.0.0-rc.3 · eleven-game release candidate — not yet stable**
+**v1.0.0-rc.3 · eleven-game release candidate — 12/12 CI jobs passed**
 
 An isolated SSH arcade honeypot with immediate-keypress terminal games and
 one game per UTC day. No game, score, password or supplied command grants
@@ -19,29 +19,35 @@ real SSH access. Players may disconnect freely.
 | Brute Force Bricks | [Brick-breaker, abilities and bosses](src/games/brute_force_bricks/README.md) |
 | Packet Crossing | [36 traffic and water stages](src/games/packet_crossing/README.md) |
 | Port Invaders | [30 waves and six bosses](src/games/port_invaders/README.md) |
-| Brogue CE | [Upstream isolated terminal adapter preview](src/games/brogue_ce/README.md) |
-| Angband | [Upstream isolated terminal adapter preview](src/games/angband/README.md) |
+| Brogue CE | [Upstream isolated terminal adapter](src/games/brogue_ce/README.md) |
+| Angband | [Upstream isolated terminal adapter](src/games/angband/README.md) |
 
-The full roster is registered in this integration candidate. The operator confirmed Brogue CE, Angband and rotation work;
-full live SSH and deployment gates remain pending; do not use this preview as a public
-production deployment yet. Each game's development branch and documentation
-are retained. See [release review](docs/RELEASE-REVIEW.md).
+All eleven games are registered. The operator confirmed native startup and daily
+rotation, and [RC3 CI](https://github.com/Unknown-Degenerate/Fail2Play/actions/runs/50544909584)
+passed all 12 jobs, including the eleven container SSH game jobs. Database
+backup/restart verification and deployment-specific checks remain open.
+Each [game development branch](docs/ROADMAP.md) and dedicated README is retained.
+See [release review](docs/RELEASE-REVIEW.md).
 
 ## Low CPU usage
 
-Historical v0.14.0 operator measurements, on a 22-logical-CPU host with
-32 simultaneous benchmark bots per game:
+RC3 Docker benchmarks on a 22-logical-CPU host, with 32 simultaneous
+bots per game for 60 seconds (six sequential workloads):
 
 | Game | Average host CPU |
 |---|---:|
-| Block-Tarpit | 0.31% |
-| The Counter | 0.37% |
-| Packet Paddle | 0.37% |
-| Brute Force Bricks | 0.19% |
+| Block-Tarpit | 0.225% |
+| The Counter | 0.313% |
+| Packet Paddle | 0.307% |
+| Brute Force Bricks | 0.354% |
+| Packet Crossing | 0.131% |
+| Port Invaders | 0.129% |
 
-All 28 historical benchmark reports completed without worker errors. These
-exclude SSH transport and production high-score writes and do not establish
-the performance of every game in the eleven-game candidate.
+All 192 bot starts were active; zero worker errors. The busiest test used
+under 0.36% of host CPU (3.54% of the configured CPU budget).
+The actual container quota was 220000 / 100000 = 2.20 logical cores, or 10%.
+These game-adapter measurements exclude SSH transport and production score
+writes; see [benchmark scope and history](docs/BOT-BENCHMARK.md).
 The single container shares a hard quota of 10% of online logical CPUs when
 started with start.sh (0.10 CPU by default for direct Compose starts).
 Keep the memory and PID limits; do not multiply the quota across replicas.
@@ -109,7 +115,10 @@ Default binding is localhost:2222. The empty-password visitor exists only in
 the decoy. No legitimate credentials are collected or reused. Never expose
 the unvalidated preview, give it host credentials, or mount Minecraft data.
 Preserve the named data volume, keep IP-linked scores private, and back up
-before schema changes. No game outcome grants real access.
+before schema changes. On an idle test service, use
+`python3 scripts/verify-persistence.py --restart` to back up SQLite databases
+and compare their contents after restart. Keep the backups private.
+No game outcome grants real access.
 
 **Carousel update:** slot 7 is Brogue CE; slot 10 is Brute Force Bricks.
-Angband uses explicit private session directories. Native startup retest is pending.
+Angband uses explicit private session directories; RC3 native SSH tests passed.
