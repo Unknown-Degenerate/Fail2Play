@@ -1,6 +1,6 @@
 # Fail2Play
 
-**v1.0.0-rc.1 · eleven-game release candidate — not yet stable**
+**v1.0.0-rc.2 · eleven-game release candidate — not yet stable**
 
 An isolated SSH arcade honeypot with immediate-keypress terminal games and
 one game per UTC day. No game, score, password or supplied command grants
@@ -74,7 +74,9 @@ only exact quads advance the four-quad cycle. After 15 seconds of solo play per 
 Multiplayer, local bot duels,
 and escalating superhuman-play protection are available. Survivor is a
 separate three-ply local test pilot; Divine Smite uses a victory-focused
-variant. The bot lab supports controlled random-placement rates.
+variant. The calibrated final opponent won 40/40 duels across eight seeds,
+with a measured projected average of 1.99% of one logical CPU for its
+game-processing workload (not the full SSH service).
 
 ```sh
 FAIL2PLAY_BOT_DUEL="hunter seer" BOT_KEY_MS=45 target/release/fail2play --game block-tarpit

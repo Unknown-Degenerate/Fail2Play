@@ -164,9 +164,29 @@ private paths now avoid home lookup. Real Angband startup needs retesting.
 - RC changes: 30-second Packet Paddle practice; 15-second Block-Tarpit
   solo grace, then the usual two-second human intro.
 - [ ] Compile/test exact RC; real PTY automatic pairing and early-quit tests.
-- [ ] Run Smite parameter/CPU sweep, choose candidate and verify separately
-  with independent seeds; test live defensive opponents and cgroup CPU quota.
+- [x] Run Smite parameter/CPU sweep and independent-seed validation (960 duels).
+- [ ] Test calibrated live defensive opponents and cgroup CPU quota.
 - [ ] Complete remaining integration gates above; confirm each game in the
   Docker SSH matrix, licensing, database backup/migration and rollback.
 - [ ] Only after successful gates, change Cargo.toml and Cargo.lock to 1.0.0,
   merge reviewed RC into main, then tag v1.0.0 and push the tag.
+
+## v1.0.0-rc.2 follow-up
+
+The remote RC1 commit cfa292297cc6e5a0cba24a431a3ba010f0ef2e8d matches the
+development tree; Packet Paddle and Block-Tarpit dedicated branches are
+also updated. Main remains eec20991 and must be merged through review.
+
+- Operator CSV reports: 40/40 wins for 60 ms, 0% dilution, standard victory
+  reward; 25/25 on five independent validation seeds. See
+  [Smite calibration details](BLOCK-TARPIT-BOT-LAB.md).
+- [x] RC1 GitHub Actions Rust job, eight built-in game container jobs,
+  and NetHack job succeeded.
+- [ ] CI run 50538602391 failed the local confinement probes in the Brogue
+  CE and Angband jobs before their container SSH steps. Both probes now
+  include failure-stage messages; investigate the exact failure without
+  weakening confinement. Native launch on the operator host is not proof
+  of sandbox compatibility across CI hosts.
+- [ ] RC2 exact compile, regression test and full CI run; live aggregate
+  resource, persistence, licensing and deployment validation still pending.
+- [ ] Merge into main and tag v1.0.0 only after these gates pass.

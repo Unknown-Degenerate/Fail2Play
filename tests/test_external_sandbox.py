@@ -1,6 +1,7 @@
 """Exercise the actual adapter with a static probe. No upstream installation needed."""
 import os
 import pathlib
+import re
 import subprocess
 import tempfile
 import sys
@@ -20,23 +21,43 @@ PROBE=PROBE.replace('puts("SANDBOX PROBE PASSED"); fflush(stdout); return 0;', '
     puts("SANDBOX PROBE PASSED"); fflush(stdout); return 0;
 ''').replace('#include <errno.h>','#include <errno.h>\n#include <termios.h>')
 
+def probe_source(game):
+    source=PROBE
+    if game=="angband":
+        source=source.replace("#include <termios.h>","#include <termios.h>\n#include <string.h>")
+        source=source.replace("int main(void) {",'''int main(int argc,char **argv) {
+            const char *expected[]={"-duser=lib/user","-dsave=lib/save","-dpanic=lib/panic",
+                "-dscores=lib/scores","-darchive=lib/user/archive","-n","-uPlayer","-mgcu","--","-n1"};
+            if(argc!=11)return 21;
+            for(int i=0;i<10;i++)if(strcmp(argv[i+1],expected[i]))return 22;
+            int scorefd=open("lib/scores/probe-score",O_CREAT|O_WRONLY,0600);
+            if(scorefd<0||close(scorefd))return 23;
+        ''')
+
+    # Native engines are fail-closed; emit the exact failing test stage
+    # from the benign probe, without exposing the real SSH sandbox policy.
+    stages = {
+        11:"private state write",12:"host file unexpectedly readable",
+        13:"outside write unexpectedly allowed",14:"INET socket unexpectedly allowed",
+        15:"UNIX socket unexpectedly allowed",16:"fork unexpectedly allowed",
+        17:"inherited environment",18:"tcgetattr",19:"tcsetattr",
+        20:"single-byte read",21:"Angband argument count",
+        22:"Angband private directory argument",23:"private score write",
+    }
+    def diagnostic(match):
+        code=int(match.group(1))
+        message=f"PROBE FAILED {code}: {stages[code]}\\n"
+        return ('{ static const char msg[]="'+message+'"; '
+                '(void)write(2,msg,sizeof(msg)-1); return '+str(code)+'; }')
+    return re.sub(r'return (1[1-9]|2[0-3]);',diagnostic,source)
+
 def main(game):
     engines={"brogue-ce":("brogue","1.14.1-f2p1"),"angband":("angband","4.2.5-f2p1")}
     executable,version=engines[game]
     with tempfile.TemporaryDirectory() as work:
         path=pathlib.Path(work);engine=path/("."+game);engine.mkdir()
         src=path/"probe.c"
-        source=PROBE
-        if game=="angband":
-            source=source.replace("#include <termios.h>","#include <termios.h>\n#include <string.h>")
-            source=source.replace("int main(void) {",'''int main(int argc,char **argv) {
-                const char *expected[]={"-duser=lib/user","-dsave=lib/save","-dpanic=lib/panic",
-                    "-dscores=lib/scores","-darchive=lib/user/archive","-n","-uPlayer","-mgcu","--","-n1"};
-                if(argc!=11)return 21;
-                for(int i=0;i<10;i++)if(strcmp(argv[i+1],expected[i]))return 22;
-                int scorefd=open("lib/scores/probe-score",O_CREAT|O_WRONLY,0600);
-                if(scorefd<0||close(scorefd))return 23;
-            ''')
+        source=probe_source(game)
         src.write_text(source)
         subprocess.run(["cc","-static","-O2",str(src),"-o",str(engine/executable)],check=True)
         (engine/"engine-version").write_text(version+"\n")
@@ -57,8 +78,9 @@ def main(game):
                     out.extend(buf)
             assert b"PROBE READY" in out,bytes(out)
             proc.stdin.write(b"h");proc.stdin.flush()
-            assert proc.wait(timeout=10)==0
+            status=proc.wait(timeout=10)
             out.extend(proc.stdout.read())
+            assert status==0,bytes(out)
             assert b"SANDBOX PROBE PASSED" in out,bytes(out)
             assert b"ACCESS DENIED" in out,bytes(out)
         finally:

@@ -103,7 +103,10 @@ pub(super) fn launch(spec:Engine)->io::Result<()>{
                 Err(e) if e.raw_os_error()==Some(libc::EIO)=>{eof=true;}
                 Err(e)=>return Err(e),
             }
-            if let Some(s)=exited{if eof{normal=s.success();if !normal{return Err(io::Error::other("Native engine exited unsuccessfully"));}break;}}
+            if let Some(s)=exited{if eof{normal=s.success();if !normal{
+                let local=std::env::var_os("SSH_CONNECTION").is_none()&&std::env::var_os("SSH_TTY").is_none();
+                return Err(io::Error::other(if local{format!("Native engine exited unsuccessfully ({s})")}else{"Native engine exited unsuccessfully".into()}));
+            }break;}}
             if !eof{
                 if pending.is_empty(){
                     for _ in 0..16{match input.try_recv(){

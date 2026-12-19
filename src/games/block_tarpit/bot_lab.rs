@@ -28,8 +28,8 @@ impl Arena{
         let mut game=Game::new(seed);game.versus=duel;
         let noise=match kind{Kind::Spectator("seer")=>seer_noise,Kind::Tier(6)=>smite_noise,Kind::SweepSmite{noise,..}=>noise,_=>0};
         Self{game,kind,noise,spectator:match kind{Kind::Spectator(s)=>Some(bot::Bot::seeded(bot::Style::by_name(s),seed,noise)),_=>None},
-            keys:VecDeque::new(),planned:u64::MAX,planned_y:i32::MIN,rng:if matches!(kind,Kind::Tier(6)|Kind::SweepSmite{..}){(seed^0xD1B54A32D192ED03).max(1)}else{seed.max(1)},next_action:match kind{Kind::Tier(t)=>defense::INTERVALS[t as usize-1],Kind::LegacySmite=>defense::INTERVALS[5],Kind::SweepSmite{interval,..}=>interval,_=>0},
-            next_gravity:if matches!(kind,Kind::SweepSmite{..}){u64::MAX}else{TICK.as_millis() as u64},key_ms:if matches!(kind,Kind::Survivor){super::survivor_interval(duel).as_millis() as u64}else{key_ms},quads:0,garbage_rows:0,patterns:0,cascade_rows:0}
+            keys:VecDeque::new(),planned:u64::MAX,planned_y:i32::MIN,rng:if matches!(kind,Kind::Tier(6)|Kind::SweepSmite{..}){(seed^0xD1B54A32D192ED03).max(1)}else{seed.max(1)},next_action:match kind{Kind::Tier(t)=>defense::INTERVALS[t as usize-1],Kind::LegacySmite=>defense::LEGACY_SMITE_INTERVAL_MS,Kind::SweepSmite{interval,..}=>interval,_=>0},
+            next_gravity:if matches!(kind,Kind::Tier(6)|Kind::SweepSmite{..}){u64::MAX}else{TICK.as_millis() as u64},key_ms:if matches!(kind,Kind::Survivor){super::survivor_interval(duel).as_millis() as u64}else{key_ms},quads:0,garbage_rows:0,patterns:0,cascade_rows:0}
     }
     fn next(&self)->u64{self.next_action.min(self.next_gravity)}
     fn invalidate(&mut self){
@@ -67,7 +67,7 @@ impl Arena{
                 defense::place_smite(&mut self.game,&mut self.rng,noise,bot::Goal::VictoryScaled(f64::from(pressure)/100.0))
             }
             Kind::LegacySmite=>{
-                self.next_action=now+defense::INTERVALS[5];
+                self.next_action=now+defense::LEGACY_SMITE_INTERVAL_MS;
                 defense::place_for_tier_legacy(&mut self.game,6,&mut self.rng)
             }
             Kind::Master|Kind::Survivor=>{
@@ -89,7 +89,7 @@ impl Arena{
     fn receive(&mut self,attack:Attack){
         if !self.game.dead&&!attack.is_empty(){self.game.add_garbage(attack);self.invalidate();}
     }
-    fn action_ms(&self)->u64{match self.kind{Kind::Tier(t)=>defense::INTERVALS[t as usize-1],Kind::LegacySmite=>defense::INTERVALS[5],Kind::SweepSmite{interval,..}=>interval,_=>self.key_ms}}
+    fn action_ms(&self)->u64{match self.kind{Kind::Tier(t)=>defense::INTERVALS[t as usize-1],Kind::LegacySmite=>defense::LEGACY_SMITE_INTERVAL_MS,Kind::SweepSmite{interval,..}=>interval,_=>self.key_ms}}
     fn fields(&self)->String{
         format!("{},{},{},{},{},{},{},{}",self.game.placed,self.game.rows,self.game.score(),
             self.quads,self.garbage_rows,self.patterns,self.cascade_rows,self.game.dead)
@@ -215,4 +215,32 @@ pub(super) fn smite_sweep(path:&Path)->io::Result<()>{
         }
     }
     eprintln!("Report: {}",path.display());Ok(())
+}
+
+#[cfg(test)]
+mod calibrated_tests {
+    use super::*;
+    #[test]
+    fn calibrated_live_policy_matches_sweep_and_legacy_cadence_stays_fixed() {
+        let interval=defense::SMITE_INTERVAL_MS;
+        let noise=bot::SMITE_NOISE_PCT;
+        let mut live=Arena::new(Kind::Tier(6),19001,true,45,5,noise);
+        let mut sweep=Arena::new(Kind::SweepSmite{interval:60,noise:0,pressure:100},19001,true,45,5,0);
+        let legacy=Arena::new(Kind::LegacySmite,19001,true,45,5,noise);
+        assert_eq!((interval,noise),(60,0));
+        assert_eq!(legacy.action_ms(),180);
+        assert_eq!(live.next_gravity,u64::MAX);
+        // Exercise the same whole-piece planner across ordinary gravity
+        // deadlines and compare both settled state and actual attacks.
+        for i in 1..=12 {
+            let now=i*interval;
+            assert_eq!(live.next(),now);
+            assert_eq!(sweep.next(),now);
+            assert_eq!(live.step(now),sweep.step(now));
+            assert_eq!(live.game.snapshot(),sweep.game.snapshot());
+            assert_eq!(live.game.placed,sweep.game.placed);
+            assert_eq!(live.game.dead,sweep.game.dead);
+            assert!(!live.game.dead);
+        }
+    }
 }

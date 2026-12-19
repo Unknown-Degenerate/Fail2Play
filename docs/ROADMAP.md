@@ -361,3 +361,13 @@ The Smite sweep measures CPU cost and duel strength before final balancing.
 Operator confirmed all eleven games launch and the carousel works, but
 the new timings and full deployment still require release validation.
 See [release review](RELEASE-REVIEW.md).
+
+### v1.0.0-rc.2
+
+- Select Divine Smite at 60 ms, 0% noise, baseline victory weighting:
+  40/40 wins (960 total calibration and independent-validation duels).
+- Retain legacy cadence for comparison and align lab stage six with live
+  whole-piece timing. Projected Smite processing: 1.99% of one CPU.
+- RC1 GitHub Actions passed Rust, NetHack and all eight built-in SSH
+  jobs; Brogue CE and Angband confinement probes failed. Do not tag stable
+  until both native probes, full matrix and deployment gates pass.

@@ -237,7 +237,7 @@ fn plan(g: &Game, s: &Style) -> Option<Place> {
 // It never reads Game::state or the hidden generator. Beam limits keep work
 // bounded even when many players are simultaneously playing.
 pub(super) const SEER_NOISE_PCT:u8=5;
-pub(super) const SMITE_NOISE_PCT:u8=5;
+pub(super) const SMITE_NOISE_PCT:u8=0;
 const FIRST_BEAM:usize=6;
 const SECOND_BEAM:usize=2;
 const DEAD_VALUE:f64=-100_000.0;

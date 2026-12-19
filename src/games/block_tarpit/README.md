@@ -358,12 +358,15 @@ now uses the same search with a victory-focused objective. Run the
 [operator bot lab](../../../docs/BLOCK-TARPIT-BOT-LAB.md) to compare all
 13 configurations in round-robin duels and solo survival; send the CSV
 for analysis. Both operator tests are isolated from player scores and
-matchmaking. Historical operator results are documented in the bot lab; the new strategy still needs tournament validation.
+matchmaking. Operator calibration and independent validation results are documented in the bot lab; full-session load testing remains pending.
 
 The local Survivor test pilot now slows down in solo play and accelerates during defensive duels. See [the bot lab](../../../docs/BLOCK-TARPIT-BOT-LAB.md) for evaluation commands.
 
 Survivor evaluates the current piece, preview and all seven possible third
-pieces. Divine Smite and Seer use 5% random legal placements by default.
+pieces. Seer uses 5% random legal placements; calibrated Divine Smite uses no dilution.
 The local bot lab exposes adjustable rates and undiluted historical baselines.
 
-The local [Smite calibration sweep](../../../docs/BLOCK-TARPIT-BOT-LAB.md) compares placement cadence, legal-placement dilution and attack weighting, with CPU measurements. Production parameters remain unchanged pending operator results.
+The local [Smite calibration sweep](../../../docs/BLOCK-TARPIT-BOT-LAB.md) compares placement cadence, legal-placement dilution and attack weighting, with CPU measurements. The selected tier-six profile won 40/40 duels across eight seeds:
+60 ms per whole piece, 0% dilution and the baseline victory weighting.
+Projected mean game-processing CPU was 1.99% of one logical CPU. The live
+SSH workload and container quota still require release validation.

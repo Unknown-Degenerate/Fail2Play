@@ -69,7 +69,11 @@ impl Notice {
     }
 }
 
-pub(super) const INTERVALS:[u64;6]=[1900,1300,900,600,380,180];
+// Selected by the 960-duel calibration/validation sweep.
+pub(super) const SMITE_INTERVAL_MS:u64=60;
+// Preserve the historical comparison instead of silently speeding it up.
+pub(super) const LEGACY_SMITE_INTERVAL_MS:u64=180;
+pub(super) const INTERVALS:[u64;6]=[1900,1300,900,600,380,SMITE_INTERVAL_MS];
 pub(super) struct Bot {
     pub game:Game,
     pub tier:u8,
@@ -349,8 +353,14 @@ mod tests{
     #[test]fn timed_wave_cannot_hog_session_and_master_is_faster(){
         let mut weak=Bot::new(1,7,Duration::ZERO);let mut master=Bot::new(6,7,Duration::ZERO);
         assert!(weak.step(INTRO).is_none());assert!(master.step(INTRO).is_none());
-        assert!(master.step(INTRO+Duration::from_millis(180)).is_some());
-        assert!(weak.step(INTRO+Duration::from_millis(180)).is_none());
+        assert_eq!(SMITE_INTERVAL_MS,60);
+        assert_eq!(super::super::bot::SMITE_NOISE_PCT,0);
+        assert!(master.step(INTRO+Duration::from_millis(59)).is_none());
+        assert!(master.step(INTRO+Duration::from_millis(60)).is_some());
+        assert!(master.step(INTRO+Duration::from_millis(119)).is_none());
+        assert!(master.step(INTRO+Duration::from_millis(120)).is_some());
+        assert!(weak.step(INTRO+Duration::from_millis(120)).is_none());
+        assert!(master.expired(INTRO+WAVE));assert!(master.step(INTRO+WAVE).is_none());
         assert!(weak.expired(INTRO+WAVE));assert!(weak.step(INTRO+WAVE).is_none());
     }
 }
