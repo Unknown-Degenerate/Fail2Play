@@ -41,14 +41,15 @@ The 13 configurations are:
 
 - Spectator styles: steady, hunter, seer (diluted), and seer-pure (unchanged local baseline).
 - Defensive tiers 1–5, using their usual placement policies/cadences.
-- Divine Smite (tier 6), using the new search and existing cadence; divine-smite-legacy retains the old policy.
+- Divine Smite (tier 6), using the calibrated 60 ms whole-piece cadence; divine-smite-legacy retains the old policy and 180 ms cadence.
 - Master-pilot, using the live aggressive key planner.
 - Survivor, using the new endurance key planner.
 
 Each seed runs 13 solo trials and 91 unordered duels (including 13
 self-matches as a symmetry check). All start with identical piece-stream
 seeds within a pair; attacks generated at the same virtual time are
-exchanged together. All policies receive normal gravity. Defensive tier
+exchanged together. Policies receive normal gravity except calibrated
+tier six, which places whole pieces with no independent gravity tick. Defensive tier
 placement intervals are preserved, but their 90-second production wave
 timeout is intentionally disabled in the lab. Key-driven styles share
 the specified key interval. The lab does not apply the live detection
@@ -62,7 +63,7 @@ For sustained survival, increase BOT_LAB_SECONDS up to 3600. The time cap
 is an experiment boundary, never a win, death or in-game limit. Surviving
 bots are right-censored at the cap or at the opponent's top-out.
 BOT_LAB_SEED selects the first seed; BOT_LAB_KEY_MS accepts 20–250 ms.
-BOT_LAB_SEER_NOISE_PCT and BOT_LAB_SMITE_NOISE_PCT accept 0–100 (both default to 5).
+BOT_LAB_SEER_NOISE_PCT and BOT_LAB_SMITE_NOISE_PCT accept 0–100 (defaults: 5 and 0 respectively).
 The rate is sampled once per piece; random decisions choose legal placements,
 not arbitrary keypresses. Zero disables dilution. The unchanged seer-pure
 and divine-smite-legacy baselines are never diluted. Both rates are saved
@@ -86,7 +87,7 @@ tournament or endurance runs have been executed by the maintainer in this
 revision; actual ranking and effectiveness remain to be measured.
 
 ### Adaptive Survivor pacing
-The Survivor pilot uses 55 ms between actions alone and 20 ms against an opponent. The lab uses the same intervals; other keyboard styles retain BOT_LAB_KEY_MS. New CSV columns a_action_ms and b_action_ms record effective cadence (tier bots place whole pieces per action). Compare new runs separately from the old 45 ms fixed-cadence results. Production defense timing is unchanged.
+The Survivor pilot uses 55 ms between actions alone and 20 ms against an opponent. The lab uses the same intervals; other keyboard styles retain BOT_LAB_KEY_MS. New CSV columns a_action_ms and b_action_ms record effective cadence (tier bots place whole pieces per action). Compare new runs separately from the old 45 ms fixed-cadence results. The first five defense tiers retain their existing timing.
 
 ### Operator results, 2026-12-19 (old fixed-cadence runs)
 
@@ -134,9 +135,9 @@ plies use bounded beams of six and two candidate placements; the third
 evaluates reachable landings, weighting the mean and worst-case outcome.
 They do not peek at the unseen piece stream. Survivor prioritizes a low,
 clean stack; Smite prioritizes victory without a specific quad preference.
-Survivor retains 55 ms solo and 20 ms duel action intervals. Smite retains
-its tier-six cadence. Both Smite and the original Seer have a default
-5% chance per newly placed piece to choose a random legal landing;
+Survivor retains 55 ms solo and 20 ms duel action intervals. In the initial
+preview, Smite retained its historical 180 ms tier-six cadence and both bots
+used a 5% chance per piece to choose a random legal landing;
 seer-pure retains the original deterministic foresight as a local benchmark.
 
 The 5% rates are starting hypotheses, not measured optimal values. Run
@@ -175,4 +176,35 @@ default ranking screens out >10% of one core or a step longer than the
 placement interval (conservative screening, not the host quota).
 
 Validate the best configurations on independent seeds (BOT_LAB_SEED=19001).
-Do not change production constants until the sweep and live CPU load pass.
+Do not promote the calibrated release candidate to production until live CPU load passes.
+
+### Calibration and independent validation (v1.0.0-rc.2)
+
+Operator CSVs: Fail2Play-smite-20261219T205528Z.csv (360 duels, seeds
+17, 7936, 15855) and Fail2Play-smite-validation-20261219T210447Z.csv
+(600 duels, independent seeds 19001, 26920, 34839, 42758, 50677).
+
+| Profile (ms / noise / reward) | Calibration wins | Validation wins |
+| --- | ---: | ---: |
+| 60 / 0% / 100% | 15/15 | 25/25 |
+| 60 / 0% / 150% | 15/15 | 23/25 |
+| 60 / 1% / 100% | 14/15 | 23/25 |
+| 60 / 1% / 150% | 13/15 | 24/25 |
+| 180 / 5% / 100% (previous default) | 5/15 | 5/25 |
+
+Select 60 ms, 0% random landings, 100% of the original victory reward.
+All five opponents were beaten on all eight seeds (including 16/16
+against Survivor and Seer Pure). Combined median victory time 15.345 s;
+longest 89.910 s (45.405 s on validation alone). Measured Smite processing
+time 17.582603 CPU seconds for 884.010 virtual seconds = 1.989% of one
+logical CPU; max single-step CPU 6.541 ms. The validation-only projected
+rate is 2.033%. On a 22-logical-CPU host, 32 active Smite opponents would
+project to 2.89% host CPU from Smite processing alone, excluding SSH,
+rendering, database access, user gameplay and all other services.
+
+The stage-six live implementation now uses this calibrated profile; the
+legacy 180 ms comparison is unchanged. Ordinary bot lab stage six also
+uses whole-piece timing without extra gravity, matching the focused sweep
+and real defense opponent. Seer and tiers one through five are unchanged.
+The live wave cap and normal disconnection remain unchanged. No claim of
+guaranteed victory on unseen seeds, or of verified aggregate host usage.

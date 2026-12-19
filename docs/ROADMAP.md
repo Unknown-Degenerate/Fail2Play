@@ -296,3 +296,7 @@ Focused strategy tests passed in integration; new tournament pending.
 ### Block-Tarpit v0.13.9
 
 15-second newcomer grace; focused Divine Smite calibration with CPU measurements. Live validation pending.
+
+### Block-Tarpit v0.13.10
+
+Calibrated Divine Smite: 60 ms, 0% dilution, baseline victory reward. 40/40 wins on eight seeds; projected processing CPU 1.99% of one core. Preserve historical 180 ms legacy profile. Live release validation pending.
