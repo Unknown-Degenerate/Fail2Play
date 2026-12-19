@@ -10,6 +10,9 @@ jobs:
       - run: python3 tests/test_scores.py
       - run: python3 tests/test_game_scores.py
       - run: python3 tests/test_verify_persistence.py
+      - run: python3 tests/test_rootless_profile.py
+      - run: sh -n scripts/rootless-entrypoint.sh && sh -n scripts/rootless-netguard.sh
+      - run: python3 -m py_compile scripts/rootless-deploy.py tests/test_rootless_runtime.py
       - run: python3 tests/test_rogue_access_contract.py
       - run: sh tests/test_cpu_quota.sh
       - run: python3 tests/test_pty.py

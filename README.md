@@ -105,6 +105,13 @@ matchmaking after 30 seconds. Completed practice rounds restart automatically;
 a fresh shared match begins when both eligible players are paired. A human
 duel ends on victory, defeat or disconnection.
 
+## Optional hardened deployment (experimental)
+
+A separate [rootless profile](docs/ROOTLESS-DEPLOYMENT.md) uses dedicated
+state, a rootless daemon, a host egress guard and loopback-only SSH.
+[gVisor compatibility](docs/GVISOR-COMPATIBILITY.md) is under investigation.
+Both require live validation before use; neither changes the stable deployment.
+
 ## Deployment and documentation
 
 - [Release review and integration gates](docs/RELEASE-REVIEW.md)

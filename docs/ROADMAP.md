@@ -397,3 +397,13 @@ public deployment, historical-world migrations where applicable and
 long-duration/campaign balancing remain distinct verification tasks. No
 additional games are required for v1.0. Tag after green CI on the exact
 main release commit.
+
+### Optional deployment research (post-v1.0)
+
+- [x] Standalone rootless Compose profile, guarded launcher, and offline contracts.
+- [x] Document gVisor compatibility requirements and prepare native runtime probes.
+- [ ] Verify runc rootless SSH, all games, no egress, persistence and collective host load.
+- [ ] Verify gVisor native confinement, SSH, all games and performance without relaxing policy.
+- [ ] Evaluate private VM deployment separately before any public exposure.
+
+See [rootless deployment](ROOTLESS-DEPLOYMENT.md) and [gVisor compatibility](GVISOR-COMPATIBILITY.md).

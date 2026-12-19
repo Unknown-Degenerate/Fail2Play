@@ -36,8 +36,9 @@ COPY sshd_config /etc/ssh/sshd_config
 COPY schema.sql /usr/local/share/fail2play/schema.sql
 COPY match_schema.sql /usr/local/share/fail2play/match_schema.sql
 COPY entrypoint.sh /usr/local/bin/entrypoint
+COPY scripts/rootless-entrypoint.sh /usr/local/bin/fail2play-rootless-entrypoint
 COPY session.sh /usr/local/bin/fail2play-session
-RUN chmod 0755 /usr/local/bin/entrypoint /usr/local/bin/fail2play /usr/local/bin/fail2play-session \
+RUN chmod 0755 /usr/local/bin/entrypoint /usr/local/bin/fail2play /usr/local/bin/fail2play-session /usr/local/bin/fail2play-rootless-entrypoint \
  && useradd --no-create-home --home-dir /nonexistent --shell /usr/local/bin/fail2play-session visitor \
  && passwd -d visitor \
  && rm -f /etc/ssh/ssh_host_*_key /etc/ssh/ssh_host_*_key.pub
