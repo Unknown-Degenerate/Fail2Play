@@ -371,3 +371,14 @@ See [release review](RELEASE-REVIEW.md).
 - RC1 GitHub Actions passed Rust, NetHack and all eight built-in SSH
   jobs; Brogue CE and Angband confinement probes failed. Do not tag stable
   until both native probes, full matrix and deployment gates pass.
+
+### v1.0.0-rc.3
+
+- Operator RC2 release build and both native confinement probes passed.
+- RC2 GitHub Actions run 50544314807 failed both native probes at
+  tcgetattr on Ubuntu 26.04. Support the four Linux termios2 requests
+  used by glibc 2.42 and newer while retaining the legacy requests.
+- Explicitly test all four termios2 requests and denial of TIOCSTI and
+  TIOCLINUX. Keep filesystem, network, process and other syscall restrictions.
+- Full RC3 CI, aggregate container CPU, persistence and deployment gates
+  remain pending before the stable tag.

@@ -190,3 +190,19 @@ also updated. Main remains eec20991 and must be merged through review.
 - [ ] RC2 exact compile, regression test and full CI run; live aggregate
   resource, persistence, licensing and deployment validation still pending.
 - [ ] Merge into main and tag v1.0.0 only after these gates pass.
+
+## v1.0.0-rc.3 follow-up
+
+- [x] Operator RC2 release compilation and Brogue CE and Angband
+  confinement probes passed (operator report, 2026-12-19).
+- [ ] RC2 CI run 50544314807 failed both native confinement probes at
+  stage 18 (tcgetattr); Ubuntu 26.04 uses the newer glibc termios interface.
+  glibc 2.42 changed tcgetattr/tcsetattr to use TCGETS2 and TCSETS2 variants.
+  RC3 narrowly permits these four terminal-attribute requests alongside the
+  legacy requests. No socket, process, filesystem or arbitrary ioctl allowance
+  was added. See the upstream change:
+  https://sourceware.org/pipermail/glibc-cvs/2025q2/088702.html
+- [ ] RC3 actual adapter probes, all three native SSH CI jobs, remaining
+  complete CI matrix and release gates. Verify both old and new terminal
+  interfaces; the external probes now exercise termios2 even on old glibc
+  and independently assert terminal injection ioctl denial.

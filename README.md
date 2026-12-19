@@ -1,6 +1,6 @@
 # Fail2Play
 
-**v1.0.0-rc.2 · eleven-game release candidate — not yet stable**
+**v1.0.0-rc.3 · eleven-game release candidate — not yet stable**
 
 An isolated SSH arcade honeypot with immediate-keypress terminal games and
 one game per UTC day. No game, score, password or supplied command grants

@@ -15,11 +15,34 @@ PROBE=PROBE.replace('puts("SANDBOX PROBE PASSED"); fflush(stdout); return 0;', '
     t.c_cc[VMIN]=1;
     t.c_cc[VTIME]=0;
     if(tcsetattr(0,TCSANOW,&t))return 19;
+    // Exercise Linux termios2 directly, even with older glibc. The
+    // set/flush operations happen before the test sends its first byte.
+    struct termios2 t2;
+    if(ioctl(0,TCGETS2,&t2)) return 24;
+    if(ioctl(0,TCSETS2,&t2)) return 25;
+    if(ioctl(0,TCSETSW2,&t2)) return 26;
+    if(ioctl(0,TCSETSF2,&t2)) return 27;
+    // An invalid fd makes the checks safe even on a broken policy:
+    // an allowed syscall would get EBADF, whereas seccomp returns EPERM.
+    char dummy=0;
+    if(ioctl(-1,TIOCSTI,&dummy)!=-1||errno!=EPERM) return 28;
+    if(ioctl(-1,TIOCLINUX,&dummy)!=-1||errno!=EPERM) return 29;
     puts("PROBE READY"); fflush(stdout);
     char c=0;
     if(read(0,&c,1)!=1||c!='h') return 20;
     puts("SANDBOX PROBE PASSED"); fflush(stdout); return 0;
-''').replace('#include <errno.h>','#include <errno.h>\n#include <termios.h>')
+''').replace('#include <errno.h>', '''#include <errno.h>
+#include <termios.h>
+#include <sys/ioctl.h>
+// asm-generic Linux kernel UAPI layout (x86_64/aarch64).
+// Including asm/termbits.h would redefine the libc struct termios.
+struct termios2 {
+    unsigned int c_iflag, c_oflag, c_cflag, c_lflag;
+    unsigned char c_line, c_cc[19];
+    unsigned int c_ispeed, c_ospeed;
+};
+_Static_assert(sizeof(struct termios2)==44, "unexpected termios2 ABI");
+''')
 
 def probe_source(game):
     source=PROBE
@@ -43,13 +66,16 @@ def probe_source(game):
         17:"inherited environment",18:"tcgetattr",19:"tcsetattr",
         20:"single-byte read",21:"Angband argument count",
         22:"Angband private directory argument",23:"private score write",
+        24:"TCGETS2",25:"TCSETS2",26:"TCSETSW2",27:"TCSETSF2",
+        28:"TIOCSTI not denied by seccomp",29:"TIOCLINUX not denied by seccomp",
     }
     def diagnostic(match):
         code=int(match.group(1))
         message=f"PROBE FAILED {code}: {stages[code]}\\n"
         return ('{ static const char msg[]="'+message+'"; '
-                '(void)write(2,msg,sizeof(msg)-1); return '+str(code)+'; }')
-    return re.sub(r'return (1[1-9]|2[0-3]);',diagnostic,source)
+                'ssize_t written=write(2,msg,sizeof(msg)-1); '
+                '(void)written; return '+str(code)+'; }')
+    return re.sub(r'return (1[1-9]|2[0-9]);',diagnostic,source)
 
 def main(game):
     engines={"brogue-ce":("brogue","1.14.1-f2p1"),"angband":("angband","4.2.5-f2p1")}
@@ -86,6 +112,6 @@ def main(game):
         finally:
             if proc.poll() is None:proc.kill();proc.wait()
             proc.stdin.close()
-    print("PASS:",game,"private state, single-byte input, environment, host files, networking and fork restrictions")
+    print("PASS:",game,"private state, single-byte input, environment, host files, networking, fork and terminal injection restrictions; termios2")
 
 if __name__=="__main__":main(sys.argv[1])

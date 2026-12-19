@@ -59,10 +59,16 @@ pub fn filter() -> Vec<libc::sock_filter> {
     let mut f = vec![ins(LD,0,0,4), ins(JEQ,1,0,ARCH),
                      ins(RET,0,0,0x80000000), ins(LD,0,0,0)];
     // ioctl only on terminal requests; reject TIOCSTI and TIOCLINUX explicitly
-    // by allowing no other command. fcntl excludes F_SETOWN / F_SETSIG.
+    // by allowing no other command. glibc >= 2.42 uses the Linux termios2
+    // requests instead of the legacy termios requests for tcgetattr/tcsetattr.
+    // Both families are needed for the private PTY on supported Linux hosts.
+    // fcntl excludes F_SETOWN / F_SETSIG.
     for (sys, arg, permitted) in [
         (libc::SYS_ioctl, 24u32, vec![libc::TCGETS as u32,libc::TCSETS as u32,
-            libc::TCSETSW as u32,libc::TCSETSF as u32,libc::TIOCGWINSZ as u32,
+            libc::TCSETSW as u32,libc::TCSETSF as u32,
+            libc::TCGETS2 as u32,libc::TCSETS2 as u32,
+            libc::TCSETSW2 as u32,libc::TCSETSF2 as u32,
+            libc::TIOCGWINSZ as u32,
             libc::FIONREAD as u32,libc::TIOCGPGRP as u32]),
         (libc::SYS_fcntl, 24u32, vec![libc::F_GETFD as u32,libc::F_SETFD as u32,
             libc::F_GETFL as u32,libc::F_SETFL as u32,libc::F_DUPFD as u32,
