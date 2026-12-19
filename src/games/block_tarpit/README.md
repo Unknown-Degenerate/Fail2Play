@@ -91,7 +91,9 @@ docker compose exec -u visitor fail2play /usr/local/bin/fail2play --game block-t
 **ADH-D-DoS** means "a denial of service aimed at the other well." It is
 an in-game garbage mechanic, not a network denial-of-service attack.
 
-When two unpaired players connect, both games pause for two seconds and
+Each new session plays solo for at least 15 seconds before entering human
+matchmaking or local defense. Once two eligible unpaired players match,
+both games pause for two seconds and
 display **A new challenger has arrived** with alternating highlighted
 frames. The second well then displays the rival's board. A disconnected
 or defeated rival returns the remaining player to solo play. Additional
@@ -363,3 +365,5 @@ The local Survivor test pilot now slows down in solo play and accelerates during
 Survivor evaluates the current piece, preview and all seven possible third
 pieces. Divine Smite and Seer use 5% random legal placements by default.
 The local bot lab exposes adjustable rates and undiluted historical baselines.
+
+The local [Smite calibration sweep](../../../docs/BLOCK-TARPIT-BOT-LAB.md) compares placement cadence, legal-placement dilution and attack weighting, with CPU measurements. Production parameters remain unchanged pending operator results.

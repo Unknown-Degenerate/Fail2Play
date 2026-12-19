@@ -1,6 +1,6 @@
 # Fail2Play — Block-Tarpit
 
-**v0.13.8 preview · Block-Tarpit defensive opponents**
+**v0.13.9 preview · Block-Tarpit defensive opponents**
 
 An original falling-block terminal game on an isolated SSH honeypot.
 The 10-column, 20-row well displays its bottom 16 rows, retaining the four
@@ -109,3 +109,6 @@ game mechanics, defensive opponents, formations and remaining validation.
 
 Survivor and Divine Smite now use a Seer-derived three-ply strategy. The
 operator bot lab compares configurable random-placement rates and historical baselines.
+
+New visitors play solo for 15 seconds before automatic duels or defenses.
+The [Smite calibration lab](docs/BLOCK-TARPIT-BOT-LAB.md) measures duel efficiency and actual CPU time; balancing results are pending.

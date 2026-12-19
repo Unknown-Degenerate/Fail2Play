@@ -142,3 +142,37 @@ seer-pure retains the original deterministic foresight as a local benchmark.
 The 5% rates are starting hypotheses, not measured optimal values. Run
 the new roster and compare noise rates, survival and CPU time before
 adjusting them. No new tournament was run during implementation.
+
+### Operator report after v0.18.1
+
+The one-hour 312-row report across three seeds had Survivor 35/36 wins
+and three capped solo runs; Seer Pure 34/36; Divine Smite 22/36; legacy
+Smite 19/36; Seer at 5% dilution 14/36. Smite lost all three duels against
+Survivor. Different action intervals confound strategy-only comparisons.
+
+### Focused Divine Smite calibration (v1.0 RC)
+
+```sh
+cargo build --release --locked
+report="$HOME/Downloads/Fail2Play-smite-$(date -u +%Y%m%dT%H%M%SZ).csv"
+SMITE_SWEEP_TRIALS=3 SMITE_SWEEP_SECONDS=90 \
+  FAIL2PLAY_SMITE_SWEEP="$report" target/release/fail2play --game block-tarpit
+python3 scripts/rank-smite-sweep.py "$report"
+```
+
+24 configurations: 60/90/120/180 ms per piece, 0/1/5% random legal
+placements, and 100/150% line-reward weights. Five opponents (Survivor,
+Seer Pure, Seer at 5%, Hunter, Master Pilot), three seeds, 360 duels.
+Uses real garbage/cascade and preview policy, no extra gravity for the
+whole-piece Smite (matching live defense). The 90-second cap represents
+active duel time, not the intro. CSV records actual process CPU time for
+Smite steps and both bots combined, max step CPU time and wall time.
+Projected one-core percentage = 100 * Smite CPU seconds / virtual seconds.
+It excludes terminal, SSH and database overhead and is not a measured
+host utilization percentage. Rank hard-opponent wins first, total wins
+second, median winning time third, then projected average CPU. The
+default ranking screens out >10% of one core or a step longer than the
+placement interval (conservative screening, not the host quota).
+
+Validate the best configurations on independent seeds (BOT_LAB_SEED=19001).
+Do not change production constants until the sweep and live CPU load pass.

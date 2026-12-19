@@ -243,15 +243,16 @@ const SECOND_BEAM:usize=2;
 const DEAD_VALUE:f64=-100_000.0;
 
 #[derive(Clone,Copy)]
-pub(super) enum Goal{Survive,Victory}
+pub(super) enum Goal{Survive,Victory,VictoryScaled(f64)}
 impl Goal{
     fn weights(self)->Weights{
         match self{
             Self::Survive=>Weights{height:-0.510066,holes:-0.65,bump:-0.184483,danger:-1.2,well:0.0,
                 lines:[0.0,0.760666,1.521332,2.281998,3.042664]},
             // Reward the amount of pressure, not setting up quads specifically.
-            Self::Victory=>Weights{height:-0.510066,holes:-0.55,bump:-0.15,danger:-0.9,well:0.0,
-                lines:[0.0,0.76,2.5,4.0,5.5]},
+            Self::Victory=>Self::VictoryScaled(1.0).weights(),
+            Self::VictoryScaled(pressure)=>Weights{height:-0.510066,holes:-0.55,bump:-0.15,danger:-0.9,well:0.0,
+                lines:[0.0,0.76*pressure,2.5*pressure,4.0*pressure,5.5*pressure]},
         }
     }
 }

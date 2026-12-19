@@ -426,7 +426,8 @@ fn run_controlled(out:&mut impl Write,input:mpsc::Receiver<u8>,mut game:Game,see
     recorder:Option<&ScoreRecorder>,interactive:bool,match_path:Option<PathBuf>,
     auto_pilot:Option<AutoPilot>)->io::Result<()> {
     let start=Instant::now();
-    let mut link=match_path.as_ref().and_then(|p|MatchClient::connect(p,&game.snapshot()).ok());
+    let match_ready=start+Duration::from_secs(15);
+    let mut link=None;
     let mut bot:Option<Bot>=None;
     let mut defense=Defense::new();
     let mut last_loop=start;
@@ -440,7 +441,7 @@ fn run_controlled(out:&mut impl Write,input:mpsc::Receiver<u8>,mut game:Game,see
     let mut auto_duel=false;
     let mut rival:Option<Rival>=None;
     let mut outbound=Attack::default();
-    let mut next_poll=start;
+    let mut next_poll=match_ready;
     let mut next_tick = start + TICK;
     let mut next_save = start + SAVE_INTERVAL;
     let mut next_render = start + RENDER_INTERVAL;
@@ -456,7 +457,7 @@ fn run_controlled(out:&mut impl Write,input:mpsc::Receiver<u8>,mut game:Game,see
             }
             last_loop=now;
             defense.observe(elapsed,game.placed,game.rows);
-            if bot.is_none() && link.is_none() && now>=next_poll {
+            if bot.is_none() && link.is_none() && now>=next_poll && now>=match_ready {
                 link=match_path.as_ref().and_then(|p|MatchClient::connect(p,&game.snapshot()).ok());
                 if link.is_none(){next_poll=now+Duration::from_secs(1);}
             }
@@ -492,7 +493,7 @@ fn run_controlled(out:&mut impl Write,input:mpsc::Receiver<u8>,mut game:Game,see
             }
             // Real duels always win. Withdrawal is atomic, including a
             // pairing created by another client between matchmaking polls.
-            if let Some(tier)=defense.ready(elapsed,rival.is_some()||bot.is_some()) {
+            if let Some(tier)=defense.ready(elapsed,now<match_ready||rival.is_some()||bot.is_some()) {
                 let unpaired=match link.as_mut(){
                     Some(client)=>client.withdraw_if_solo().unwrap_or(false),
                     None=>true,
@@ -626,6 +627,9 @@ pub fn launch() -> io::Result<()> {
     // Operator-only diagnostics; never attach to production matchmaking or scores.
     let local=std::env::var_os("SSH_CONNECTION").is_none()&&std::env::var_os("SSH_TTY").is_none();
     if local {
+        if let Some(path)=std::env::var_os("FAIL2PLAY_SMITE_SWEEP"){
+            return bot_lab::smite_sweep(std::path::Path::new(&path));
+        }
         if let Some(path)=std::env::var_os("FAIL2PLAY_BOT_LAB"){
             return bot_lab::run(std::path::Path::new(&path));
         }

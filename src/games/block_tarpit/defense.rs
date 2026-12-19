@@ -108,10 +108,13 @@ pub(super) fn place_for_tier(game:&mut Game,tier:u8,rng:&mut u64)->u32 {
 }
 pub(super) fn place_for_tier_with_noise(game:&mut Game,tier:u8,rng:&mut u64,noise:u8)->u32{
     if tier!=6{return place_for_tier_legacy(game,tier,rng);}
+    place_smite(game,rng,noise,super::bot::Goal::Victory)
+}
+pub(super) fn place_smite(game:&mut Game,rng:&mut u64,noise:u8,goal:super::bot::Goal)->u32{
     if game.dead{return 0;}
     let keys=if super::bot::noise_roll(rng,noise){
-        super::bot::random_landing(game,rng).unwrap_or_else(||super::bot::three_ply_keys(game,super::bot::Goal::Victory))
-    }else{super::bot::three_ply_keys(game,super::bot::Goal::Victory)};
+        super::bot::random_landing(game,rng).unwrap_or_else(||super::bot::three_ply_keys(game,goal))
+    }else{super::bot::three_ply_keys(game,goal)};
     let mut cleared=0;
     for k in keys{cleared+=super::bot::apply_key(game,k);}
     cleared

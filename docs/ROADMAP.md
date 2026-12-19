@@ -292,3 +292,7 @@ after the release gates have been verified.
 Seer-derived three-ply Survivor and Divine Smite; initial 5% random legal
 placements for Smite and Seer, with historical baselines in the bot lab.
 Focused strategy tests passed in integration; new tournament pending.
+
+### Block-Tarpit v0.13.9
+
+15-second newcomer grace; focused Divine Smite calibration with CPU measurements. Live validation pending.

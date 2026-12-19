@@ -24,7 +24,7 @@ def connect():
     selector.register(p.stdout,selectors.EVENT_READ,p)
     return p
 
-def wait_for(markers, targets, timeout=18):
+def wait_for(markers, targets, timeout=30):
     deadline=time.monotonic()+timeout
     def found(mark, transcript):
         return bool(mark.search(transcript)) if isinstance(mark, re.Pattern) else mark in transcript
@@ -47,8 +47,14 @@ def wait_for(markers, targets, timeout=18):
 try:
     a=connect()
     wait_for([SOLO_FRAME],[a])
+    b_started=time.monotonic()
     b=connect()
+    wait_for([SOLO_FRAME],[b])
+    b.stdin.write(b"x");b.stdin.flush()
+    wait_for([b"SCORE: 5"],[b],timeout=7)
+    assert b"A new challenger has arrived" not in data[b]
     wait_for([b"A new challenger has arrived",b"YOUR PIT",b"CHALLENGER PIT"],[a,b])
+    assert time.monotonic()-b_started >= 15, "newcomer paired before 15-second grace"
     wait_for([b"DUEL ACTIVE // SCORE x2",b"ADH-D-DoS"],[a,b])
     for p in (a,b):
         for forbidden in (b"fail2play", b"block tarpit", b"block-tarpit", b"duel verification"):

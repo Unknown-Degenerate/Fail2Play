@@ -4,7 +4,7 @@ use super::{bot,defense,garbage::Attack,Game,TICK};
 use std::{collections::VecDeque,fs::OpenOptions,io::{self,BufWriter,Write},path::Path,time::Instant};
 
 #[derive(Clone,Copy)]
-enum Kind { Spectator(&'static str), Tier(u8), LegacySmite, Master, Survivor }
+enum Kind { Spectator(&'static str), Tier(u8), LegacySmite, SweepSmite{interval:u64,noise:u8,pressure:u8}, Master, Survivor }
 const KINDS:[Kind;13]=[
     Kind::Spectator("steady"),Kind::Spectator("hunter"),Kind::Spectator("seer"),Kind::Spectator("seer-pure"),
     Kind::Tier(1),Kind::Tier(2),Kind::Tier(3),Kind::Tier(4),Kind::Tier(5),Kind::Tier(6),
@@ -15,7 +15,7 @@ impl Kind{
         Self::Spectator(s)=>s,Self::Tier(1)=>"defense-1",Self::Tier(2)=>"defense-2",
         Self::Tier(3)=>"defense-3",Self::Tier(4)=>"defense-4",Self::Tier(5)=>"defense-5",
         Self::Tier(6)=>"divine-smite",Self::Tier(_)=>unreachable!(),
-        Self::LegacySmite=>"divine-smite-legacy",Self::Master=>"master-pilot",Self::Survivor=>"survivor",
+        Self::LegacySmite=>"divine-smite-legacy",Self::SweepSmite{..}=>"divine-smite-sweep",Self::Master=>"master-pilot",Self::Survivor=>"survivor",
     }}
 }
 struct Arena{
@@ -26,10 +26,10 @@ struct Arena{
 impl Arena{
     fn new(kind:Kind,seed:u64,duel:bool,key_ms:u64,seer_noise:u8,smite_noise:u8)->Self{
         let mut game=Game::new(seed);game.versus=duel;
-        let noise=match kind{Kind::Spectator("seer")=>seer_noise,Kind::Tier(6)=>smite_noise,_=>0};
+        let noise=match kind{Kind::Spectator("seer")=>seer_noise,Kind::Tier(6)=>smite_noise,Kind::SweepSmite{noise,..}=>noise,_=>0};
         Self{game,kind,noise,spectator:match kind{Kind::Spectator(s)=>Some(bot::Bot::seeded(bot::Style::by_name(s),seed,noise)),_=>None},
-            keys:VecDeque::new(),planned:u64::MAX,planned_y:i32::MIN,rng:if matches!(kind,Kind::Tier(6)){(seed^0xD1B54A32D192ED03).max(1)}else{seed.max(1)},next_action:match kind{Kind::Tier(t)=>defense::INTERVALS[t as usize-1],Kind::LegacySmite=>defense::INTERVALS[5],_=>0},
-            next_gravity:TICK.as_millis() as u64,key_ms:if matches!(kind,Kind::Survivor){super::survivor_interval(duel).as_millis() as u64}else{key_ms},quads:0,garbage_rows:0,patterns:0,cascade_rows:0}
+            keys:VecDeque::new(),planned:u64::MAX,planned_y:i32::MIN,rng:if matches!(kind,Kind::Tier(6)|Kind::SweepSmite{..}){(seed^0xD1B54A32D192ED03).max(1)}else{seed.max(1)},next_action:match kind{Kind::Tier(t)=>defense::INTERVALS[t as usize-1],Kind::LegacySmite=>defense::INTERVALS[5],Kind::SweepSmite{interval,..}=>interval,_=>0},
+            next_gravity:if matches!(kind,Kind::SweepSmite{..}){u64::MAX}else{TICK.as_millis() as u64},key_ms:if matches!(kind,Kind::Survivor){super::survivor_interval(duel).as_millis() as u64}else{key_ms},quads:0,garbage_rows:0,patterns:0,cascade_rows:0}
     }
     fn next(&self)->u64{self.next_action.min(self.next_gravity)}
     fn invalidate(&mut self){
@@ -62,6 +62,10 @@ impl Arena{
                 self.next_action=now+defense::INTERVALS[t as usize-1];
                 defense::place_for_tier_with_noise(&mut self.game,t,&mut self.rng,self.noise)
             }
+            Kind::SweepSmite{interval,noise,pressure}=>{
+                self.next_action=now+interval;
+                defense::place_smite(&mut self.game,&mut self.rng,noise,bot::Goal::VictoryScaled(f64::from(pressure)/100.0))
+            }
             Kind::LegacySmite=>{
                 self.next_action=now+defense::INTERVALS[5];
                 defense::place_for_tier_legacy(&mut self.game,6,&mut self.rng)
@@ -85,7 +89,7 @@ impl Arena{
     fn receive(&mut self,attack:Attack){
         if !self.game.dead&&!attack.is_empty(){self.game.add_garbage(attack);self.invalidate();}
     }
-    fn action_ms(&self)->u64{match self.kind{Kind::Tier(t)=>defense::INTERVALS[t as usize-1],Kind::LegacySmite=>defense::INTERVALS[5],_=>self.key_ms}}
+    fn action_ms(&self)->u64{match self.kind{Kind::Tier(t)=>defense::INTERVALS[t as usize-1],Kind::LegacySmite=>defense::INTERVALS[5],Kind::SweepSmite{interval,..}=>interval,_=>self.key_ms}}
     fn fields(&self)->String{
         format!("{},{},{},{},{},{},{},{}",self.game.placed,self.game.rows,self.game.score(),
             self.quads,self.garbage_rows,self.patterns,self.cascade_rows,self.game.dead)
@@ -151,4 +155,64 @@ pub(super) fn run(path:&Path)->io::Result<()>{
     }
     eprintln!("Report: {}",path.display());
     Ok(())
+}
+
+// Focused operator-only calibration. Simulates active play with the same
+// local Smite placement policy but no rendering, SSH, or wall-clock sleeps.
+#[cfg(unix)]
+fn cpu_ns()->io::Result<u128>{
+    let mut ts=libc::timespec{tv_sec:0,tv_nsec:0};
+    if unsafe{libc::clock_gettime(libc::CLOCK_PROCESS_CPUTIME_ID,&mut ts)}!=0{
+        return Err(io::Error::last_os_error());
+    }
+    Ok(ts.tv_sec as u128*1_000_000_000+ts.tv_nsec as u128)
+}
+#[cfg(not(unix))]
+fn cpu_ns()->io::Result<u128>{Err(io::Error::new(io::ErrorKind::Unsupported,"requires Unix CPU clock"))}
+
+pub(super) fn smite_sweep(path:&Path)->io::Result<()>{
+    let trials=limit("SMITE_SWEEP_TRIALS",3,1,100)?;
+    let cap=limit("SMITE_SWEEP_SECONDS",90,1,600)?*1000;
+    let first_seed=limit("BOT_LAB_SEED",17,1,u64::MAX)?;
+    let file=OpenOptions::new().write(true).create_new(true).open(path)?;
+    let mut report=BufWriter::new(file);
+    writeln!(report,"interval_ms,noise_pct,pressure_pct,seed,opponent,outcome,virtual_ms,cap_ms,smite_pieces,opponent_pieces,smite_rows,opponent_rows,smite_cpu_us,total_cpu_us,max_step_cpu_us,smite_actions,wall_ms")?;
+    let opponents=[Kind::Survivor,Kind::Spectator("seer-pure"),Kind::Spectator("seer"),Kind::Spectator("hunter"),Kind::Master];
+    for interval in [60,90,120,180]{
+        for noise in [0,1,5]{
+            for pressure in [100,150]{
+                for trial in 0..trials{
+                    let seed=first_seed.wrapping_add(trial.wrapping_mul(7919)).max(1);
+                    for opponent in opponents{
+                        let mut a=Arena::new(Kind::SweepSmite{interval,noise,pressure},seed,true,45,5,noise);
+                        let mut b=Arena::new(opponent,seed,true,45,5,noise);
+                        let start=Instant::now();let cpu_start=cpu_ns()?;
+                        let (mut now,mut cost,mut max_step,mut actions)=(0,0u128,0u128,0u64);
+                        while !a.game.dead&&!b.game.dead&&a.next().min(b.next())<cap{
+                            now=a.next().min(b.next());
+                            let aa=if a.next()==now{
+                                let before=cpu_ns()?;
+                                let attack=a.step(now);
+                                let used=cpu_ns()?.saturating_sub(before);
+                                cost+=used;max_step=max_step.max(used);actions+=1;
+                                attack
+                            }else{Attack::default()};
+                            let bb=if b.next()==now{b.step(now)}else{Attack::default()};
+                            a.receive(bb);b.receive(aa);
+                        }
+                        let outcome=match(a.game.dead,b.game.dead){
+                            (true,true)=>"double-topout",(true,false)=>"loss",(false,true)=>"win",
+                            (false,false)=>{now=cap;"time-limit"}
+                        };
+                        let total=cpu_ns()?.saturating_sub(cpu_start);
+                        writeln!(report,"{interval},{noise},{pressure},{seed},{},{outcome},{now},{cap},{},{},{},{},{},{},{},{actions},{}",
+                            opponent.name(),a.game.placed,b.game.placed,a.game.rows,b.game.rows,cost/1000,total/1000,max_step/1000,start.elapsed().as_millis())?;
+                        report.flush()?;
+                    }
+                }
+                eprintln!("Smite: {interval}ms {noise}% noise {pressure}% pressure complete");
+            }
+        }
+    }
+    eprintln!("Report: {}",path.display());Ok(())
 }
