@@ -1,6 +1,6 @@
 # Fail2Play
 
-**v1.0.0-rc.3 · eleven-game release candidate — 12/12 CI jobs passed**
+**v1.0.0 · Eleven-game SSH arcade suite**
 
 An isolated SSH arcade honeypot with immediate-keypress terminal games and
 one game per UTC day. No game, score, password or supplied command grants
@@ -8,26 +8,30 @@ real SSH access. Players may disconnect freely.
 
 ## Games
 
-| Game | Dedicated README |
-|---|---|
-| Block-Tarpit | [Falling-block puzzle, multiplayer, cascade specials and defensive bots](src/games/block_tarpit/README.md) |
-| Rogue Access | [Original procedural roguelike](src/games/rogue_access/README.md) |
-| The Counter | [Persistent shared crate puzzles](src/games/the_counter/README.md) |
-| The Depths | [Shared dungeon, pets and inventory](src/games/the_depths/README.md) |
-| NetHack | [Upstream isolated terminal adapter](src/games/nethack/README.md) |
-| Packet Paddle | [Solo and multiplayer paddle game](src/games/packet_paddle/README.md) |
-| Brute Force Bricks | [Brick-breaker, abilities and bosses](src/games/brute_force_bricks/README.md) |
-| Packet Crossing | [36 traffic and water stages](src/games/packet_crossing/README.md) |
-| Port Invaders | [30 waves and six bosses](src/games/port_invaders/README.md) |
-| Brogue CE | [Upstream isolated terminal adapter](src/games/brogue_ce/README.md) |
-| Angband | [Upstream isolated terminal adapter](src/games/angband/README.md) |
+| Game | Dedicated README | Development branch |
+|---|---|---|
+| Block-Tarpit | [Falling-block puzzle, multiplayer, cascade specials and defensive bots](src/games/block_tarpit/README.md) | [games/block-tarpit](https://github.com/Unknown-Degenerate/Fail2Play/tree/games/block-tarpit) |
+| Rogue Access | [Original procedural roguelike](src/games/rogue_access/README.md) | [games/rogue-access](https://github.com/Unknown-Degenerate/Fail2Play/tree/games/rogue-access) |
+| The Counter | [Persistent shared crate puzzles](src/games/the_counter/README.md) | [games/the-counter](https://github.com/Unknown-Degenerate/Fail2Play/tree/games/the-counter) |
+| The Depths | [Shared dungeon, pets and inventory](src/games/the_depths/README.md) | [games/the-depths](https://github.com/Unknown-Degenerate/Fail2Play/tree/games/the-depths) |
+| NetHack | [Upstream isolated terminal adapter](src/games/nethack/README.md) | [games/nethack](https://github.com/Unknown-Degenerate/Fail2Play/tree/games/nethack) |
+| Packet Paddle | [Solo and multiplayer paddle game](src/games/packet_paddle/README.md) | [games/packet-paddle](https://github.com/Unknown-Degenerate/Fail2Play/tree/games/packet-paddle) |
+| Brute Force Bricks | [Brick-breaker, abilities and bosses](src/games/brute_force_bricks/README.md) | [games/brute-force-bricks](https://github.com/Unknown-Degenerate/Fail2Play/tree/games/brute-force-bricks) |
+| Packet Crossing | [36 traffic and water stages](src/games/packet_crossing/README.md) | [games/packet-crossing](https://github.com/Unknown-Degenerate/Fail2Play/tree/games/packet-crossing) |
+| Port Invaders | [30 waves and six bosses](src/games/port_invaders/README.md) | [games/port-invaders](https://github.com/Unknown-Degenerate/Fail2Play/tree/games/port-invaders) |
+| Brogue CE | [Upstream isolated terminal adapter](src/games/brogue_ce/README.md) | [games/brogue-ce](https://github.com/Unknown-Degenerate/Fail2Play/tree/games/brogue-ce) |
+| Angband | [Upstream isolated terminal adapter](src/games/angband/README.md) | [games/angband](https://github.com/Unknown-Degenerate/Fail2Play/tree/games/angband) |
 
 All eleven games are registered. The operator confirmed native startup and daily
 rotation, and [RC3 CI](https://github.com/Unknown-Degenerate/Fail2Play/actions/runs/50544909584)
-passed all 12 jobs, including the eleven container SSH game jobs. Database
-backup/restart verification and deployment-specific checks remain open.
-Each [game development branch](docs/ROADMAP.md) and dedicated README is retained.
-See [release review](docs/RELEASE-REVIEW.md).
+passed all 12 jobs, including the eleven container SSH game jobs. The
+operator verified SQLite backups and unchanged high scores, Counter campaign
+state and Depths world state after service restart. All game development
+branches and dedicated documentation are retained.
+
+The v1.0 software baseline is for controlled local/private installation.
+Public exposure on a Minecraft host still requires the separate deployment
+security and resource checks in [release review](docs/RELEASE-REVIEW.md).
 
 ## Low CPU usage
 
@@ -112,8 +116,8 @@ duel ends on victory, defeat or disconnection.
 - [Optional MIDI source and licensing](assets/SOUNDTRACK.md)
 
 Default binding is localhost:2222. The empty-password visitor exists only in
-the decoy. No legitimate credentials are collected or reused. Never expose
-the unvalidated preview, give it host credentials, or mount Minecraft data.
+the decoy. No legitimate credentials are collected or reused. Do not expose it publicly before completing the deployment checks; never
+give it host credentials or mount Minecraft data.
 Preserve the named data volume, keep IP-linked scores private, and back up
 before schema changes. On an idle test service, use
 `python3 scripts/verify-persistence.py --restart` to back up SQLite databases

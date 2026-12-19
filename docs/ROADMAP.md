@@ -386,3 +386,14 @@ See [release review](RELEASE-REVIEW.md).
 - Existing database backup/restart verification and deployment-specific gates
   remain before stable promotion. No further games or bot calibration planned
   for v1.0.
+
+### v1.0.0 — release promotion
+
+All eleven games, independent adapters, daily UTC carousel, dedicated READMEs
+and development branches are retained. RC3 passed all twelve CI jobs. Six
+32-bot Docker benchmarks completed with zero errors; the operator verified the
+10% cgroup quota and all three SQLite databases across restart. Full
+public deployment, historical-world migrations where applicable and
+long-duration/campaign balancing remain distinct verification tasks. No
+additional games are required for v1.0. Tag after green CI on the exact
+main release commit.

@@ -168,8 +168,8 @@ private paths now avoid home lookup. Real Angband startup needs retesting.
 - [ ] Test calibrated live defensive opponents and cgroup CPU quota.
 - [ ] Complete remaining integration gates above; confirm each game in the
   Docker SSH matrix, licensing, database backup/migration and rollback.
-- [ ] Only after successful gates, change Cargo.toml and Cargo.lock to 1.0.0,
-  merge reviewed RC into main, then tag v1.0.0 and push the tag.
+- [ ] Historical RC1 gate: promote reviewed code after release validation,
+  check exact merge commit CI, then tag; public deployment is a separate gate.
 
 ## v1.0.0-rc.2 follow-up
 
@@ -213,8 +213,9 @@ also updated. Main remains eec20991 and must be merged through review.
   were active across the sequential workloads. See [benchmark results](BOT-BENCHMARK.md).
 - [ ] Whole-service CPU/SSH and Minecraft impact on the target deployment;
   a game-adapter benchmark is not whole-container usage sampling.
-- [ ] Verify actual existing SQLite data and persistence on the operator's
-  idle service. Offline schema migration fixtures passed in RC3 CI.
+- [x] Operator verified actual SQLite data and persistence on the idle
+  service, including all three databases after initializing both shared worlds.
+  Offline schema migration fixtures passed in RC3 CI.
 
 ## Backups and final promotion
 
@@ -241,7 +242,32 @@ Main is still eec20991, four README-only commits ahead of the common ancestor,
 README keeps main's historical measurements in BOT-BENCHMARK.md. Review
 the intentional README resolution when merging; retain all game branches.
 
-Before tagging v1.0.0, complete the remaining checks explicitly. Public
-network exposure, real SSH separation, host keys, licensing/source
-distribution and Minecraft impact are deployment gates, not implied by green CI
-or these game benchmarks.
+The v1.0 source release scope is a controlled local/private installation,
+not approval for public network exposure. Public deployment, real SSH
+separation, stable decoy host keys, redistribution licensing/source obligations,
+Minecraft performance and other site-specific security gates must be verified
+independently. Do not publish binary images before resolving distribution
+obligations. Green CI and adapter benchmarks do not certify those gates.
+
+## v1.0.0 promotion evidence (2026-12-19)
+
+- [x] RC3 exact source and all 12 GitHub Actions jobs:
+  https://github.com/Unknown-Degenerate/Fail2Play/actions/runs/50544909584
+- [x] Operator ran all six 32-bot Docker workloads with zero worker errors;
+  confirmed the 2.20-core cgroup cap (10% of 22 logical CPUs).
+- [x] Integration commit e5a876459ddaf41d1a6fdc4845d6d67cf4f6efe9 also
+  completed all 12 jobs: https://github.com/Unknown-Degenerate/Fail2Play/actions/runs/50547690152
+- [x] Operator ran four backup-tool tests and backed up and checked all three
+  SQLite databases before and after restart. All logical contents matched.
+  High scores: one legacy record, three per-game records. Counter schema v3:
+  one room, two crates, complete 474-entry order, one reset record. Depths
+  schema v1: one world, five enemies, seven item rows. Both shared worlds
+  were freshly initialized for the test, not upgraded historical worlds.
+- [x] All eleven game READMEs and the UTC roster are retained.
+- [ ] Verify the exact v1.0.0 merge/release commit in CI before tagging.
+- [ ] Separate public deployment checks and historical-world upgrade
+  verification where such databases exist. Full campaign balance, long-running
+  service load and public-site security are not claimed as exhaustively tested.
+
+No game logic, DB schema, CPU limits or dependency versions were changed for
+this promotion. The package and lockfile version changed to 1.0.0.
