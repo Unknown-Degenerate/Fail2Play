@@ -68,6 +68,29 @@ def screen_state(data, rows=24, cols=80):
     turns = re.search(r"\bT:(\d+)", status)
     return screen, player, int(turns.group(1)) if turns else None
 
+def repeat_wait_result(player_before, turn_before, player, turns, fresh_output):
+    """Distinguish an exact two-turn repeat from a native interruption."""
+    if player != player_before or turns is None:
+        return None
+    if turns == turn_before + 2:
+        return "complete"
+    if turns == turn_before + 1 and b"You stop waiting." in fresh_output:
+        return "interrupted"
+    # A single ordinary wait, an unrelated message, or an incorrect number
+    # of turns must never be accepted as a successful repeat.
+    return None
+
+
+def test_repeat_wait_result():
+    player = [(20, 13)]
+    assert repeat_wait_result(player, 7, player, 9, b"") == "complete"
+    assert repeat_wait_result(player, 7, player, 8, b"The jackal bites!") is None
+    assert repeat_wait_result(player, 7, player, 8, b"You stop waiting.") == "interrupted"
+    assert repeat_wait_result(player, 7, player, 7, b"You stop waiting.") is None
+    assert repeat_wait_result(player, 7, player, 10, b"You stop waiting.") is None
+    assert repeat_wait_result(player, 7, [(21, 13)], 9, b"") is None
+
+
 def play(command, env, native_quit=True, random_creation=False):
     master, slave = pty.openpty()
     fcntl.ioctl(slave, termios.TIOCSWINSZ, struct.pack("HHHH", 24, 80, 0, 0))
@@ -139,6 +162,22 @@ def play(command, env, native_quit=True, random_creation=False):
             assert termios.tcgetattr(slave)==before
             return
 
+        # Exercise waiting before walking towards potentially hostile monsters.
+        # Keypad 5 waits, and the explicit 0 prefix retains repeat counts.
+        _, player, turn=state_wait(lambda screen,p,t: len(p)==1 and t is not None)
+        os.write(master,b"5")
+        _, player, turn=state_wait(lambda screen,p,t: p==player and t==turn+1)
+        mark=len(out)
+        os.write(master,b"02.")
+        _, end_player, end_turn=state_wait(
+            lambda screen,p,t: repeat_wait_result(player,turn,p,t,out[mark:]) is not None)
+        repeat=repeat_wait_result(player,turn,end_player,end_turn,out[mark:])
+        if repeat == "complete":
+            print("PASS: explicit 02. advanced exactly two turns without Enter")
+        else:
+            print("NOTE: NetHack interrupted the repeat wait after one turn; "
+                  "another session must verify the full count")
+
         # Choose an actual open neighbouring map tile based on the rendered
         # dungeon. Assert that @ really changes coordinates, not just T.
         for mode in ("csi","ss3","digit","keypad","vi"):
@@ -188,13 +227,6 @@ def play(command, env, native_quit=True, random_creation=False):
             state_wait(lambda screen,p,t: p==[(x+dx,y+dy)] and t==turn+1)
             if mode in ("digit","keypad"):
                 print(f"PASS: keypad {digit.decode()} moved @ by ({dx},{dy})")
-        # Keypad 5 waits, and the explicit 0 prefix retains repeat counts.
-        _, player, turn=state_wait(lambda screen,p,t: len(p)==1 and t is not None)
-        os.write(master,b"5")
-        state_wait(lambda screen,p,t: p==player and t==turn+1)
-        os.write(master,b"02.")
-        state_wait(lambda screen,p,t: p==player and t==turn+3)
-
         send(b"i",rb"Weapons|Armor|Comestibles|Wands|Potions|Rings")
         os.write(master,b"\x1b")
         time.sleep(.2)
@@ -218,7 +250,8 @@ def play(command, env, native_quit=True, random_creation=False):
         assert proc.wait(timeout=5)==0, out[-3000:]
         assert b"REAL_SHELL_MARKER" not in out
         assert termios.tcgetattr(slave)==before
-        print("PASS: NetHack arrows, keypad digits/application keys and vi movement changed @ coordinates; waits, count, inventory and clean exit")
+        print("PASS: NetHack arrows, keypad digits/application keys and vi movement changed @ coordinates; wait, inventory and clean exit")
+        return repeat
     finally:
         if proc.poll() is None:
             proc.terminate()
@@ -230,13 +263,14 @@ def main():
     parser=argparse.ArgumentParser()
     parser.add_argument("--ssh", action="store_true")
     args=parser.parse_args()
+    test_repeat_wait_result()
     if args.ssh:
         cmd=["ssh","-tt","-p","2222","-o","StrictHostKeyChecking=no","-o","UserKnownHostsFile=/dev/null",
              "-o","PreferredAuthentications=none","-o","BatchMode=yes","visitor@127.0.0.1"]
         # First connection is the ordinary user command, with no remote arguments.
-        play(cmd,None)
-        play(cmd+["echo REAL_SHELL_MARKER"],None,False)
+        repeats=[play(cmd,None),play(cmd+["echo REAL_SHELL_MARKER"],None,False)]
         play(cmd,None,False,random_creation=True)
+        assert "complete" in repeats, "Both native repeat waits were interrupted; full count not verified"
     else:
         # Use the actual local branch engine and isolated score database.
         # No SSH_CONNECTION supplied: local test installation is chosen.
@@ -246,18 +280,19 @@ def main():
             with sqlite3.connect(db) as con:
                 con.executescript((ROOT/"schema.sql").read_text())
             env=dict(os.environ,SSH_CONNECTION="192.0.2.91 12345 192.0.2.1 2222",TARPIT_SCORE_DB=str(db))
-            play(cmd,env,True)
+            repeats=[play(cmd,env,True)]
             with sqlite3.connect(db) as con:
                 row=con.execute("SELECT depth,outcome FROM game_high_score WHERE game_id='nethack'").fetchone()
             assert row and row[0]>=1 and row[1]=="quit",row
             play(cmd,env,False,random_creation=True)
-            play(cmd,env,False)
+            repeats.append(play(cmd,env,False))
             with sqlite3.connect(db) as con:
                 assert con.execute("SELECT depth,outcome FROM game_high_score WHERE game_id='nethack'").fetchone()==row
             print("PASS: native NetHack score and depth persisted; Ctrl-C preserves better historical score")
             with ThreadPoolExecutor(max_workers=2) as pool:
                 sessions=[pool.submit(play,cmd,dict(env,SSH_CONNECTION=f"192.0.2.{i} 12345 192.0.2.1 2222"),False) for i in (92,93)]
-                for session in sessions: session.result()
+                for session in sessions: repeats.append(session.result())
+            assert "complete" in repeats, "All native repeat waits were interrupted; full count not verified"
             with sqlite3.connect(db) as con:
                 assert con.execute("SELECT count(*) FROM game_high_score WHERE game_id='nethack'").fetchone()==(3,)
             print("PASS: two simultaneous independent NetHack dungeons and scores")
