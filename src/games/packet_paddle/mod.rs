@@ -9,23 +9,14 @@ use std::{io::{self,Write},path::{Path,PathBuf},sync::mpsc::{Receiver,RecvTimeou
     time::{Duration,Instant}};
 
 const TICK:Duration=Duration::from_millis(TICK_MS as u64);
-const MENU_LIMIT:Duration=Duration::from_secs(30*60);
 const MATCH_LIMIT:Duration=Duration::from_secs(30*60);
-const WAIT_LIMIT:Duration=Duration::from_secs(10*60);
+const SOLO_GRACE:Duration=Duration::from_secs(30);
+const WAIT_POLL:Duration=Duration::from_millis(500);
 
 fn clear(out:&mut impl Write,interactive:bool)->io::Result<()> {
     if interactive {write!(out,"\x1b[2J\x1b[H")?;}
     Ok(())
 }
-fn menu(out:&mut impl Write,interactive:bool)->io::Result<()> {
-    clear(out,interactive)?;
-    writeln!(out,"PACKET PADDLE")?;
-    writeln!(out,"Win {} points by returning packets past the opposing paddle.",TARGET)?;
-    writeln!(out,"1 SOLO vs AI  |  2 MULTIPLAYER")?;
-    writeln!(out,"W/S or K/J or 8/2 or arrows: move  |  Q quit")?;
-    out.flush()
-}
-
 fn draw(out:&mut impl Write,g:Game,side:Side,room:Option<i64>,interactive:bool)->io::Result<()> {
     clear(out,interactive)?;
     writeln!(out,"PACKET PADDLE")?;
@@ -51,14 +42,6 @@ fn draw(out:&mut impl Write,g:Game,side:Side,room:Option<i64>,interactive:bool)-
     }
     writeln!(out,"+{}+","-".repeat(WIDTH as usize))?;
     writeln!(out,"W/S  K/J  8/2  ↑/↓  MOVE | Q QUIT")?;
-    out.flush()
-}
-
-fn waiting(out:&mut impl Write,room:i64,interactive:bool)->io::Result<()> {
-    clear(out,interactive)?;
-    writeln!(out,"PACKET PADDLE")?;
-    writeln!(out,"WAITING FOR OPPONENT | ROOM {room}")?;
-    writeln!(out,"Q QUIT")?;
     out.flush()
 }
 
@@ -100,78 +83,76 @@ fn collect(input:&Receiver<u8>,keys:&mut Keys,deadline:Instant)->Result<i8,Outco
     std::thread::sleep(deadline.saturating_duration_since(Instant::now()));
     Ok(direction)
 }
-fn storage(_:rusqlite::Error)->io::Error {io::Error::other("paddle arena unavailable")}
 fn win(g:Game,side:Side)->Option<Outcome> {
     g.winner().map(|winner|if winner==side {Outcome::Cleared}else{Outcome::Dead})
 }
 
 fn run(out:&mut impl Write,input:Receiver<u8>,path:&Path,rec:Option<&Recorder>,interactive:bool)->io::Result<()> {
     let opened=Instant::now();
-    let mut last=None;
-    let mut side=Side::Left;
+    let mut score=0;
     let result:io::Result<Outcome>=(|| {
-        menu(out,interactive)?;
-        let menu_deadline=opened+MENU_LIMIT;
-        let multiplayer=loop {
-            if Instant::now()>=menu_deadline {return Ok(Outcome::Disconnect);}
-            match input.recv_timeout(menu_deadline.saturating_duration_since(Instant::now())) {
-                Ok(b'q'|b'Q'|3)=>return Ok(Outcome::Quit),
-                Ok(b'1')=>break false,
-                Ok(b'2')=>break true,
-                Err(_)=>return Ok(Outcome::Disconnect),
-                Ok(_)=>std::thread::sleep(Duration::from_millis(25)),
-            }
-        };
-        let began=Instant::now();
+        let mut next_poll=opened+SOLO_GRACE;
+        let mut client:Option<Client>=None;
+        let mut paired_at:Option<Instant>=None;
+        let mut direction=0;
         let mut keys=Keys::default();
-        if !multiplayer {
-            let mut g=Game::default();
-            last=Some(g);draw(out,g,side,None,interactive)?;
-            while began.elapsed()<MATCH_LIMIT {
-                let direction=match collect(&input,&mut keys,Instant::now()+TICK) {
-                    Ok(d)=>d,Err(o)=>return Ok(o)
-                };
-                g.move_paddle(side,direction);g.ai();g.tick();
-                if last!=Some(g) {last=Some(g);draw(out,g,side,None,interactive)?;}
-                if let Some(o)=win(g,side) {return Ok(o);}
+        let mut solo=Game::default();
+        let mut solo_restart:Option<Instant>=None;
+        let mut duel:Option<Game>=None;
+        draw(out,solo,Side::Left,None,interactive)?;
+        loop {
+            let now=Instant::now();
+            if now.saturating_duration_since(paired_at.unwrap_or(opened))>=MATCH_LIMIT{
+                return Ok(Outcome::Disconnect);
             }
-        } else {
-            let Some(mut client)=Client::connect(path).map_err(storage)? else {
-                writeln!(out,"ALL ARENAS BUSY")?;return Ok(Outcome::Disconnect)
-            };
-            side=client.side;
-            let mut direction=0;let mut previous=None;let mut paired_at=None;
-            loop {
-                let view=client.poll(direction).map_err(storage)?;
-                match view {
-                    View::Waiting=>{
-                        if previous!=Some(view) {waiting(out,client.room,interactive)?;}
-                        if began.elapsed()>=WAIT_LIMIT {return Ok(Outcome::Disconnect);}
-                    }
-                    View::Active(g)=>{
-                        let since=*paired_at.get_or_insert_with(Instant::now);
-                        last=Some(g);
-                        if previous!=Some(view) {draw(out,g,side,Some(client.room),interactive)?;}
-                        if let Some(o)=win(g,side) {return Ok(o);}
-                        if since.elapsed()>=MATCH_LIMIT {return Ok(Outcome::Disconnect);}
-                    }
-                    View::OpponentLeft(g)=>{
-                        last=Some(g);writeln!(out,"OPPONENT LEFT | DUEL CLOSED")?;
-                        return Ok(Outcome::Disconnect)
-                    }
-                    View::Expired=>{writeln!(out,"ARENA EXPIRED")?;return Ok(Outcome::Disconnect)}
+            if now>=next_poll {
+                if client.is_none(){
+                    // Capacity/temporary database errors must not interrupt AI play.
+                    client=Client::connect(path).ok().flatten();
                 }
-                previous=Some(view);
-                let interval=if view==View::Waiting {Duration::from_millis(250)}else{TICK};
-                direction=match collect(&input,&mut keys,Instant::now()+interval) {
-                    Ok(d)=>d,Err(o)=>return Ok(o)
-                };
-                if view==View::Waiting {direction=0;}
+                if let Some(c)=client.as_mut(){
+                    match c.poll(if duel.is_some(){direction}else{0}){
+                        Ok(View::Waiting)=>{},
+                        Ok(View::Active(g))=>{
+                            let first=duel.is_none();
+                            if first {paired_at=Some(now);}
+                            score=score.max(g.score(c.side));
+                            if first||duel!=Some(g){draw(out,g,c.side,Some(c.room),interactive)?;}
+                            duel=Some(g);
+                            if let Some(o)=win(g,c.side){return Ok(o);}
+                        }
+                        Ok(View::OpponentLeft(g))=>{
+                            score=score.max(g.score(c.side));
+                            writeln!(out,"OPPONENT LEFT | DUEL CLOSED")?;
+                            return Ok(Outcome::Disconnect);
+                        }
+                        Ok(View::Expired)|Err(_) if duel.is_some()=>return Err(io::Error::other("paddle arena unavailable")),
+                        Ok(View::Expired)|Err(_)=>{client=None;}
+                    }
+                }
+                next_poll=now+if duel.is_some(){TICK}else{WAIT_POLL};
+            }
+            direction=match collect(&input,&mut keys,Instant::now()+TICK){Ok(d)=>d,Err(o)=>return Ok(o)};
+            if duel.is_none(){
+                // A completed practice round must not disconnect someone
+                // before the grace period or while awaiting a human.
+                if let Some(restart)=solo_restart{
+                    if Instant::now()>=restart{
+                        solo=Game::default();solo_restart=None;
+                        draw(out,solo,Side::Left,None,interactive)?;
+                    }
+                }else{
+                    let previous=solo;
+                    solo.move_paddle(Side::Left,direction);solo.ai();solo.tick();
+                    score=score.max(solo.score(Side::Left));
+                    if previous!=solo{draw(out,solo,Side::Left,None,interactive)?;}
+                    if win(solo,Side::Left).is_some(){
+                        solo_restart=Some(Instant::now()+Duration::from_secs(1));
+                    }
+                }
             }
         }
-        Ok(Outcome::Disconnect)
     })();
-    let score=last.map_or(0,|g|g.score(side));
     if let Some(rec)=rec {
         let outcome=match &result {Ok(o)=>*o,Err(_)=>Outcome::OutputError};
         let _=rec.save(score,0,opened.elapsed().as_secs(),outcome);

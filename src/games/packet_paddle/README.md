@@ -1,4 +1,4 @@
-# Packet Paddle — v0.12.0 preview
+# Packet Paddle — v0.12.1 automatic matchmaking preview
 
 An independent, original Rust adapter for a terminal paddle arcade. No
 third-party game code, levels, images, sound or other assets are imported.
@@ -6,8 +6,9 @@ third-party game code, levels, images, sound or other assets are imported.
 ## Gameplay
 
 - The arena is 36 columns by 14 rows, with a five-cell paddle on each side.
-- Choose **1** for solo play against a deliberately imperfect AI; **2** joins
-  the multiplayer queue.
+- Begin immediately against a deliberately imperfect AI. After 30 seconds,
+  each visitor becomes eligible for automatic multiplayer. Solo gameplay
+  continues while waiting; completed practice rounds restart after one second.
 - A packet moves one horizontal cell and up to one vertical cell per tick
   (nominal 100 ms). It reflects from the upper/lower arena walls.
 - Paddle displacement is two cells per accepted movement action, clamped
@@ -15,8 +16,8 @@ third-party game code, levels, images, sound or other assets are imported.
   hits steer it toward that edge. Missing a packet awards the other player
   a point and starts an eight-tick serve countdown.
 - First to seven wins. The next serve travels toward the conceding player.
-  Each match ends automatically on victory or defeat, or when a player
-  disconnects. No game grants real SSH access.
+  Human duels end on victory, defeat or disconnection; AI practice repeats
+  until matchmaking, quit or session timeout. No game grants real SSH access.
 - The AI moves one cell every third tick toward the predicted impact with bounded
   periodic aiming errors, or returns toward center while the packet travels away.
   An idle player loses; anticipating rebounds can beat the AI.
@@ -25,8 +26,6 @@ third-party game code, levels, images, sound or other assets are imported.
 
 | Key | Function |
 | --- | --- |
-| 1 | Solo match from the mode menu |
-| 2 | Join the multiplayer queue from the mode menu |
 | W / K / 8 / up arrow | Move up during a match |
 | S / J / 2 / down arrow | Move down during a match |
 | Q or Ctrl-C | Exit from any screen |
@@ -37,7 +36,7 @@ step; Enter is not needed. The shared terminal layer restores the PTY on exit.
 
 ## Multiplayer and scoring
 
-Each queue entrant has an internal room ID and a left/right side, not a
+Each eligible queue entrant has an internal room ID and a left/right side, not a
 public IP address. The oldest live waiting player receives the next
 entrant. Two players share one authoritative game; four form two isolated
 pairs. The transactional SQLite state is stored in
@@ -50,12 +49,15 @@ deadline, regardless of which player polls. Slow sessions do not catch up
 with unbounded tick bursts. Rows are validated, room IDs are not reused,
 and stale players expire after 15 seconds. A departed or completed duel
 cannot be re-paired, and its final state is retained until the remaining
-player leaves. Up to 16 rooms can exist at once. A ten-minute queue timeout
-and 30-minute match timeout bound inactive sessions.
+player leaves. Up to 16 rooms can exist at once. The queue is polled at a
+bounded rate while practice continues; a new authoritative duel begins at
+0–0. A 30-minute practice or duel timeout bounds sessions.
 
 Points are 100 per goal, 5 per successful return, and a 250-point win bonus.
 Scores are stored under `packet-paddle` in the existing `game_high_score`
-table; solo and duel scores use the same formula and scoreboard. Losses use
+table; solo and duel scores use the same formula and scoreboard. The best score
+reached in the session is retained across practice rounds and transition;
+the outcome records how the session ended. Human duel losses use
 the existing `dead` outcome label, wins `cleared`, and ordinary departures
 `quit` or `disconnect`. No database migration or legacy score reset is
 required. Game depth is zero.
@@ -108,8 +110,9 @@ other game for its own SSH tests.
 - [x] Local real PTY: solo, keypad and arrow presses without Return, ball
   movement, simultaneous shared duels, graceful quit, PTY restoration,
   score persistence, untouched legacy scores and room cleanup.
-- [x] Complete idle solo match through the real PTY ends after seven AI points,
-  saves the loss and restores the terminal.
+- [x] Prior v0.12.0 PTY verified a completed seven-point solo round.
+- [ ] RC: verify automatic startup, repeating practice, the full 30-second
+  matchmaking grace, shared duel, saved score and clean disconnect.
 - [x] Rust test suite (101 passed), release compilation and default selection.
 - [ ] Real Docker SSH, abrupt disconnect under load, external confinement
   and measured collective 10% host CPU ceiling (not available here).
@@ -122,4 +125,5 @@ isolation are unchanged. The arena has no socket, shell escape, or
 arbitrary command interface; the game runs inside the same bounded
 session environment. Timing can slow under CPU or SQLite contention.
 Room state is ephemeral, and unfinished games cannot be resumed after
-disconnect or container restart. No rematch or spectator mode yet.
+disconnect or container restart. No human-duel rematch or spectator mode yet.
+

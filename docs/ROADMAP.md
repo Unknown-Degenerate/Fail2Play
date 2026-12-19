@@ -234,3 +234,7 @@ days. Schedule changes are intentionally explicit builds, not live
 downloads. Stable main retains the one-game cycle until the v0.7.4 preview passes its
 release gates. The preview is temporarily pinned to Block-Tarpit for
 testing; the ordinary two-title schedule alternates UTC dates.
+
+### Packet Paddle v0.12.1
+
+Immediate AI practice and automatic human matchmaking after 30 seconds each. Repeating practice rounds; no menu. PTY and SSH validation pending.

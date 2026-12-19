@@ -22,6 +22,7 @@ SSH=["ssh","-tt","-p","2222","-o","StrictHostKeyChecking=no",
 
 class Session:
     def __init__(self,cmd,env):
+        self.started=time.monotonic()
         self.master,self.slave=pty.openpty()
         fcntl.ioctl(self.slave,termios.TIOCSWINSZ,struct.pack("HHHH",24,80,0,0))
         self.before=termios.tcgetattr(self.slave)
@@ -40,11 +41,11 @@ class Session:
     def assert_closed(self):
         assert self.proc.wait(timeout=6)==0, bytes(self.out[-1800:])
         assert termios.tcgetattr(self.slave)==self.before
-    def positions(self):
+    def positions(self,mark=0):
         # Verify actual ball position changes in rendered frames, not merely
         # the countdown or a status value. Unicode center marks are one cell.
         result=set()
-        for block in BALL_FRAME.findall(self.out):
+        for block in BALL_FRAME.findall(self.out[mark:]):
             for y,line in enumerate(block.decode("utf-8").splitlines()):
                 if "o" in line:result.add((line.index("o")-1,y))
         return result
@@ -53,14 +54,18 @@ class Harness:
     def __init__(self,cmd,env):
         self.cmd,self.env=cmd,env
         self.sessions=[]
+        self.eof=set()
     def drain(self,timeout=.1):
         # Retain exited sessions until their final queued terminal bytes drain.
-        active=self.sessions
+        active=[s for s in self.sessions if s not in self.eof]
         ready,_,_=select.select([s.master for s in active],[],[],max(0,timeout))
         for s in active:
             if s.master in ready:
-                try:s.out.extend(os.read(s.master,8192))
-                except OSError:pass
+                try:
+                    chunk=os.read(s.master,8192)
+                    if chunk:s.out.extend(chunk)
+                    else:self.eof.add(s)
+                except OSError:self.eof.add(s)
     def until(self,check,timeout=10):
         end=time.monotonic()+timeout
         while not check():
@@ -74,7 +79,7 @@ class Harness:
     def open(self):
         env=None if self.env is None else dict(self.env,SSH_CONNECTION=f"192.0.2.{80+len(self.sessions)} 12345 192.0.2.1 2222")
         s=Session(self.cmd,env);self.sessions.append(s)
-        self.wait(s,rb"1 SOLO vs AI")
+        self.wait(s,rb"SOLO \| YOU LEFT")
         assert not termios.tcgetattr(s.slave)[3]&termios.ICANON
         return s
     def quit(self,s,key=b"\x03"):
@@ -87,7 +92,6 @@ def exercise(cmd,env,complete=False):
     h=Harness(cmd,env)
     try:
         solo=h.open()
-        h.wait(solo,rb"SOLO \| YOU LEFT",solo.send(b"1"))
         h.wait(solo,rb"PADDLE ROW 6",solo.send(b"w"))
         # CSI down, SS3 up, and keypad down without Return.
         h.wait(solo,rb"PADDLE ROW 8",solo.send(b"\x1b[B"))
@@ -97,21 +101,29 @@ def exercise(cmd,env,complete=False):
         h.quit(solo)
         print("PASS: solo AI, real moving packet, W/S, arrows, keypad, clean Ctrl-C and restored PTY")
 
-        a=h.open();h.wait(a,rb"WAITING FOR OPPONENT",a.send(b"2"))
-        b=h.open();bmark=b.send(b"2")
-        ra=h.wait(a,ROOM);rb=h.wait(b,ROOM,bmark)
-        assert ra.group(1)==rb.group(1) and (ra.group(2),rb.group(2))==(b"LEFT",b"RIGHT")
-        c=h.open();h.wait(c,rb"WAITING FOR OPPONENT",c.send(b"2"))
-        d=h.open();dmark=d.send(b"2")
-        rc=h.wait(c,ROOM);rd=h.wait(d,ROOM,dmark)
-        assert rc.group(1)==rd.group(1) and ra.group(1)!=rc.group(1)
-        assert (rc.group(2),rd.group(2))==(b"LEFT",b"RIGHT")
+        a=h.open();b=h.open();c=h.open();d=h.open()
+        # All entrants continue practicing until both sides are eligible.
+        deadline=d.started+27
+        while time.monotonic()<deadline:
+            h.drain(.1)
+            assert all(ROOM.search(p.out) is None for p in (a,b,c,d)), "early pairing"
+        ra=h.wait(a,ROOM,timeout=15);rb=h.wait(b,ROOM,timeout=15)
+        rc=h.wait(c,ROOM,timeout=15);rd=h.wait(d,ROOM,timeout=15)
+        assert time.monotonic()-d.started>=30
+        # Simultaneous clients can be admitted in any transaction order.
+        groups={}
+        for p,r in [(a,ra),(b,rb),(c,rc),(d,rd)]:
+            groups.setdefault(r.group(1),{})[r.group(2)]=p
+        assert len(groups)==2 and all(set(pair)=={b"LEFT",b"RIGHT"} for pair in groups.values())
+        (first,second)=groups.values()
+        a,b=first[b"LEFT"],first[b"RIGHT"]
+        c,d=second[b"LEFT"],second[b"RIGHT"]
         am=a.send(b"w");bm=b.send(b"s")
         h.wait(a,rb"LEFT ROW 6 \| RIGHT ROW 10",am)
         h.wait(b,rb"LEFT ROW 6 \| RIGHT ROW 10",bm)
         h.wait(c,rb"LEFT ROW 8 \| RIGHT ROW 8",len(c.out))
         h.wait(d,rb"LEFT ROW 8 \| RIGHT ROW 8",len(d.out))
-        h.until(lambda:len(a.positions())>=3 and len(b.positions())>=3,8)
+        h.until(lambda:len(a.positions(am))>=3 and len(b.positions(bm))>=3,8)
         print("PASS: two, three and four players matched into two independent arenas; both views share paddle moves and live ball")
 
         # Closing one room must neither stop nor re-pair the other.
@@ -128,11 +140,10 @@ def exercise(cmd,env,complete=False):
         print("PASS: quit/disconnect closes only its own duel, both PTYs restored")
         if complete:
             idle=h.open()
-            h.wait(idle,rb"SOLO \| YOU LEFT",idle.send(b"1"))
             h.wait(idle,rb"YOU LOSE",timeout=90)
-            h.wait(idle,rb"ACCESS DENIED")
-            idle.assert_closed()
-            print("PASS: complete live solo match ends at seven points; idle player loses and PTY is restored")
+            h.wait(idle,rb"LEFT 0 : 0 RIGHT",mark=len(idle.out),timeout=5)
+            h.quit(idle)
+            print("PASS: completed solo round automatically restarts; clean quit and restored PTY")
     finally:
         h.close()
 
@@ -153,7 +164,7 @@ def main():
                 assert con.execute("SELECT COUNT(*) FROM game_high_score WHERE game_id='packet-paddle'").fetchone()==(6 if args.complete else 5,)
                 assert con.execute("SELECT score FROM high_score").fetchone()==(42,)
                 if args.complete:
-                    assert con.execute("SELECT outcome FROM game_high_score WHERE game_id='packet-paddle' AND source_ip='192.0.2.85'").fetchone()==("dead",)
+                    assert con.execute("SELECT outcome FROM game_high_score WHERE game_id='packet-paddle' AND source_ip='192.0.2.85'").fetchone()==("quit",)
             with sqlite3.connect(matches) as con:
                 assert con.execute("SELECT COUNT(*) FROM paddle_room").fetchone()==(0,)
             print("PASS: all sessions saved independent Packet Paddle records; legacy scores untouched; rooms removed")
