@@ -1,0 +1,9 @@
+# Explicit opt-in after completing docs/RELEASE-REVIEW.md gates.
+# Compose merges ports; set TARPIT_HOST_PORT=22 and base bind to 0.0.0.0.
+services:
+  fail2play:
+    ports:
+      - "[::]:${TARPIT_HOST_PORT:-2222}:2222"
+networks:
+  default:
+    enable_ipv6: true

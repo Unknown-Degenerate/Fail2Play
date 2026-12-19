@@ -1,5 +1,6 @@
 Port 2222
 ListenAddress 0.0.0.0
+ListenAddress ::
 HostKey /run/sshd/host_ed25519_key
 PidFile /run/sshd/sshd.pid
 UsePAM no

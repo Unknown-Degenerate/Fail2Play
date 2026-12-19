@@ -2,3 +2,15 @@
 /result.txt
 
 __pycache__/
+/counter.sqlite3*
+/depths.sqlite3*
+
+/.nethack/
+
+/paddle.sqlite3*
+
+/benchmarks/
+
+.brogue-ce/
+
+.angband/

@@ -1,0 +1,29 @@
+--- a/src/cmd.c
++++ b/src/cmd.c
+@@ -4961,0 +4962,12 @@
++/* Fail2Play 2026-12-19: In vi mode accept numeric keypad aliases.
++ * At the top-level command prompt 0 now introduces a repeat count.
++ * Never translate digits globally: menus and text entry need them. */
++static int
++f2p_keypad_alias(sym)
++int sym;
++{
++    static const char keypad[] = "bjnh.lyku";
++
++    return (sym >= '1' && sym <= '9') ? keypad[sym - '1'] : sym;
++}
++
+@@ -5061,0 +5074,2 @@
++    if (!Cmd.num_pad)
++        dirsym = (char) f2p_keypad_alias(dirsym);
+@@ -5781 +5795,3 @@
+-    if (!Cmd.num_pad || (foo = readchar()) == Cmd.spkeys[NHKF_COUNT]) {
++    foo = readchar();
++    if ((!Cmd.num_pad && foo == '0')
++        || (Cmd.num_pad && foo == Cmd.spkeys[NHKF_COUNT])) {
+@@ -5785,0 +5802,2 @@
++    } else if (!Cmd.num_pad) {
++        foo = f2p_keypad_alias(foo);
+@@ -5838,0 +5857,2 @@
++        if (!Cmd.num_pad)
++            foo = f2p_keypad_alias(foo);

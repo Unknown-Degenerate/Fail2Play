@@ -9,17 +9,31 @@ jobs:
       - run: cargo test
       - run: python3 tests/test_scores.py
       - run: python3 tests/test_game_scores.py
+      - run: python3 tests/test_verify_persistence.py
+      - run: python3 tests/test_rogue_access_contract.py
       - run: sh tests/test_cpu_quota.sh
       - run: python3 tests/test_pty.py
       - run: python3 tests/test_shapes.py
       - run: python3 tests/test_match_db.py
       - run: python3 tests/test_garbage_formations.py
       - run: python3 tests/test_rotation.py
+      - run: python3 tests/test_counter_schema.py
+      - run: python3 tests/test_depths_schema.py
       - run: cargo build --release
+      - run: python3 tests/test_live_keypress.py
+      - run: python3 tests/test_carousel.py
+      - run: python3 tests/test_bot_benchmark.py
+      - run: python3 tests/test_smite_sweep.py
+      - run: python3 tests/test_counter_multiplayer.py
+      - run: python3 tests/test_depths_multiplayer.py
+      - run: python3 tests/test_packet_paddle_pty.py --complete
+      - run: python3 tests/test_brute_force_bricks_pty.py --complete
+      - run: python3 tests/test_packet_crossing_pty.py
+      - run: python3 tests/test_port_invaders_pty.py
   container:
     strategy:
       matrix:
-        game: [block-tarpit, rogue-access]
+        game: [block-tarpit, rogue-access, the-counter, the-depths, packet-paddle, brute-force-bricks, packet-crossing, port-invaders]
     env:
       TARPIT_CPU_LIMIT: "0.50"
     runs-on: ubuntu-latest
@@ -28,6 +42,8 @@ jobs:
       # A test-only roster exercises each real SSH game independently of UTC date.
       - run: printf '%s\n' "${{ matrix.game }}" > rotation.conf
       - run: docker compose up -d --build
+      - name: Verify selected game
+        run: test "$(docker compose exec -T fail2play /usr/local/bin/fail2play --today)" = "${{ matrix.game }}"
       - name: Verify a remote command cannot become a real shell
         run: |
           set -eu
@@ -36,23 +52,119 @@ jobs:
             sleep 1
           done
           printf 'q\n' | timeout 15 ssh -T -p 2222 -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o PreferredAuthentications=none -o BatchMode=yes visitor@127.0.0.1 'echo REAL_SHELL_MARKER' > result.txt
-          grep -F 'Interactive verification required' result.txt
           grep -F 'ACCESS DENIED' result.txt
           if grep -F 'REAL_SHELL_MARKER' result.txt; then exit 1; fi
           if [ "${{ matrix.game }}" = block-tarpit ]; then
+            grep -Fx 'ACCESS VERIFICATION' result.txt
+            if grep -Ei 'fail2play|block[- ]tarpit|duel verification' result.txt; then exit 1; fi
             docker compose exec -T fail2play sqlite3 /data/highscores.sqlite3 'SELECT COUNT(*) FROM high_score;' | grep -E '^[1-9][0-9]*$'
-          else
+          elif [ "${{ matrix.game }}" = rogue-access ]; then
+            grep -F 'Interactive verification required' result.txt
             grep -F 'ROGUE ACCESS' result.txt
             docker compose exec -T fail2play sqlite3 /data/highscores.sqlite3 "SELECT COUNT(*) FROM game_high_score WHERE game_id='rogue-access';" | grep -E '^[1-9][0-9]*$'
+          elif [ "${{ matrix.game }}" = the-counter ]; then
+            grep -F 'THE COUNTER | SHARED ROOM' result.txt
+            docker compose exec -T fail2play sqlite3 /data/highscores.sqlite3 "SELECT COUNT(*) FROM game_high_score WHERE game_id='the-counter';" | grep -E '^[1-9][0-9]*$'
+          elif [ "${{ matrix.game }}" = the-depths ]; then
+            grep -F 'THE DEPTHS | SHARED DUNGEON' result.txt
+            docker compose exec -T fail2play sqlite3 /data/highscores.sqlite3 "SELECT COUNT(*) FROM game_high_score WHERE game_id='the-depths';" | grep -E '^[1-9][0-9]*$'
+          elif [ "${{ matrix.game }}" = packet-paddle ]; then
+            grep -F 'PACKET PADDLE' result.txt
+            docker compose exec -T fail2play sqlite3 /data/highscores.sqlite3 "SELECT COUNT(*) FROM game_high_score WHERE game_id='packet-paddle';" | grep -E '^[1-9][0-9]*$'
+          elif [ "${{ matrix.game }}" = brute-force-bricks ]; then
+            grep -F 'BRUTE FORCE BRICKS' result.txt
+            docker compose exec -T fail2play sqlite3 /data/highscores.sqlite3 "SELECT COUNT(*) FROM game_high_score WHERE game_id='brute-force-bricks';" | grep -E '^[1-9][0-9]*$'
+          elif [ "${{ matrix.game }}" = packet-crossing ]; then
+            grep -F 'PACKET CROSSING' result.txt
+            docker compose exec -T fail2play sqlite3 /data/highscores.sqlite3 "SELECT COUNT(*) FROM game_high_score WHERE game_id='packet-crossing';" | grep -E '^[1-9][0-9]*$'
+          else
+            grep -F 'PORT INVADERS' result.txt
+            docker compose exec -T fail2play sqlite3 /data/highscores.sqlite3 "SELECT COUNT(*) FROM game_high_score WHERE game_id='port-invaders';" | grep -E '^[1-9][0-9]*$'
           fi
+      - run: python3 tests/test_live_keypress.py --ssh "${{ matrix.game }}"
       - if: matrix.game == 'block-tarpit'
         run: python3 tests/test_duel_ssh.py
+      - if: matrix.game == 'the-counter'
+        run: python3 tests/test_counter_multiplayer.py --ssh
+      - if: matrix.game == 'the-depths'
+        run: python3 tests/test_depths_multiplayer.py --ssh
+      - if: matrix.game == 'packet-paddle'
+        run: python3 tests/test_packet_paddle_pty.py --ssh
+      - if: matrix.game == 'brute-force-bricks'
+        run: python3 tests/test_brute_force_bricks_pty.py --ssh --complete
       - if: matrix.game == 'rogue-access'
         name: Verify turn-based input and a clean exit
         run: |
           printf '.q' | timeout 15 ssh -T -p 2222 -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o PreferredAuthentications=none -o BatchMode=yes visitor@127.0.0.1 > rogue.txt
           grep -F 'TURNS 1' rogue.txt
           grep -F 'ACCESS DENIED' rogue.txt
+      - if: always()
+        run: docker compose logs
+      - if: always()
+        run: docker compose down
+  nethack:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - run: sudo apt-get update && sudo apt-get install -y bubblewrap
+      - run: cargo build --release --locked
+      - run: python3 tests/test_nethack_sandbox.py
+      - run: printf '%s\n' nethack > rotation.conf
+      - run: docker compose up -d --build
+      - name: Wait for disposable SSH service
+        run: |
+          for i in $(seq 1 30); do
+            if ssh-keyscan -p 2222 127.0.0.1 >/dev/null 2>&1; then exit 0; fi
+            sleep 1
+          done
+          exit 1
+      - run: python3 tests/test_nethack_pty.py --ssh
+      - name: Check independent scoreboard
+        run: |
+          docker compose exec -T fail2play sqlite3 /data/highscores.sqlite3 "SELECT COUNT(*) FROM game_high_score WHERE game_id='nethack';" | grep -E '^[1-9][0-9]*$'
+      - if: always()
+        run: docker compose logs
+      - if: always()
+        run: docker compose down
+  brogue-ce:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - run: sudo apt-get update && sudo apt-get install -y bubblewrap
+      - run: cargo build --release --locked
+      - run: python3 tests/test_external_sandbox.py brogue-ce
+      - run: printf '%s\n' brogue-ce > rotation.conf
+      - run: docker compose up -d --build
+      - run: |
+          for i in $(seq 1 30); do
+            if ssh-keyscan -p 2222 127.0.0.1 >/dev/null 2>&1; then exit 0; fi
+            sleep 1
+          done
+          exit 1
+      - run: python3 tests/test_external_pty.py brogue-ce --ssh
+      - if: always()
+        run: docker compose logs
+      - if: always()
+        run: docker compose down
+  angband:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - run: sudo apt-get update && sudo apt-get install -y bubblewrap
+      - run: cargo build --release --locked
+      - run: python3 tests/test_external_sandbox.py angband
+      - run: printf '%s\n' angband > rotation.conf
+      - run: docker compose up -d --build
+      - run: |
+          for i in $(seq 1 30); do
+            if ssh-keyscan -p 2222 127.0.0.1 >/dev/null 2>&1; then exit 0; fi
+            sleep 1
+          done
+          exit 1
+      - run: python3 tests/test_external_pty.py angband --ssh
       - if: always()
         run: docker compose logs
       - if: always()

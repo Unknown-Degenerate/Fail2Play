@@ -24,7 +24,7 @@ impl Recorder {
         let path=PathBuf::from(std::env::var_os("TARPIT_SCORE_DB")?);
         Some(Self{game,ip,path})
     }
-    pub fn save(&self,score:u64,depth:u8,seconds:u64,outcome:Outcome)->rusqlite::Result<()> {
+    pub fn save(&self,score:u64,depth:u16,seconds:u64,outcome:Outcome)->rusqlite::Result<()> {
         let mut conn=Connection::open(&self.path)?;
         conn.busy_timeout(Duration::from_secs(2))?;
         let tx=conn.transaction_with_behavior(TransactionBehavior::Immediate)?;

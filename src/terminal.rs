@@ -1,8 +1,59 @@
 //! Bounded input and output shared by every built-in terminal game.
-use std::io::{self, BufRead, IsTerminal, Write};
+use std::io::{self, IsTerminal, Read, Write};
 use std::sync::mpsc::{self, SyncSender, Receiver};
 use std::thread;
 use std::time::Duration;
+
+// Configure the *actual* input terminal, not only the SSH shell wrapper.
+// This covers direct cargo runs and Docker exec too. A real TTY must never
+// silently fall back to canonical (Enter-buffered) input.
+#[cfg(unix)]
+struct KeypressMode { original: libc::termios }
+
+#[cfg(unix)]
+impl KeypressMode {
+    fn enter() -> io::Result<Option<Self>> {
+        if !io::stdin().is_terminal() { return Ok(None); } // pipes are already streams
+        let mut original=std::mem::MaybeUninit::<libc::termios>::uninit();
+        // SAFETY: tcgetattr initializes the object on success; fd 0 is a TTY.
+        if unsafe { libc::tcgetattr(libc::STDIN_FILENO,original.as_mut_ptr()) } != 0 {
+            return Err(io::Error::last_os_error());
+        }
+        let original=unsafe { original.assume_init() };
+        let mut mode=original;
+        // Leave terminal output processing intact. Control-C is a game quit
+        // byte, not an abrupt signal, so normal cleanup/score saving runs.
+        mode.c_lflag &= !(libc::ICANON | libc::ECHO | libc::ISIG | libc::IEXTEN);
+        mode.c_iflag &= !(libc::IXON | libc::IXOFF | libc::ICRNL | libc::INLCR | libc::IGNCR);
+        mode.c_cc[libc::VMIN as usize]=1;
+        mode.c_cc[libc::VTIME as usize]=0;
+        // SAFETY: mode is a fully initialized termios for this file descriptor.
+        if unsafe { libc::tcsetattr(libc::STDIN_FILENO,libc::TCSANOW,&mode) } != 0 {
+            return Err(io::Error::last_os_error());
+        }
+        Ok(Some(Self{original}))
+    }
+}
+#[cfg(unix)]
+impl Drop for KeypressMode {
+    fn drop(&mut self) {
+        // Best effort if the client has already disconnected.
+        unsafe { libc::tcsetattr(libc::STDIN_FILENO,libc::TCSANOW,&self.original); }
+    }
+}
+
+#[cfg(not(unix))]
+struct KeypressMode;
+#[cfg(not(unix))]
+impl KeypressMode {
+    fn enter() -> io::Result<Option<Self>> {
+        if io::stdin().is_terminal() {
+            return Err(io::Error::new(io::ErrorKind::Unsupported,
+                "Interactive local keypress mode requires a Unix PTY; use SSH to a Linux instance"));
+        }
+        Ok(None)
+    }
+}
 
 // A bounded asynchronous writer prevents an unresponsive SSH client from blocking
 // the game or accumulating unbounded output; a full queue ends the session.
@@ -28,17 +79,20 @@ impl Write for FrameWriter {
 
 pub(crate) fn run_with_io<F>(game: F) -> io::Result<()>
 where F: FnOnce(&mut FrameWriter, Receiver<u8>, bool) -> io::Result<()> {
+    let _keypress_mode=KeypressMode::enter()
+        .map_err(|e|io::Error::new(e.kind(),format!("cannot enable immediate terminal input: {e}")))?;
     let (tx, rx) = mpsc::sync_channel::<u8>(64);
     thread::spawn(move || {
         let stdin = io::stdin();
         let mut input = stdin.lock();
+        let mut byte=[0u8;1];
         loop {
-            let bytes = match input.fill_buf() { Ok(b) if !b.is_empty() => b, _ => break };
-            let len = bytes.len();
-            for &b in bytes {
-                if tx.send(b).is_err() { return; }
+            match input.read(&mut byte) {
+                Ok(0)=>break,
+                Ok(_)=>if tx.send(byte[0]).is_err(){break;},
+                Err(e) if e.kind()==io::ErrorKind::Interrupted=>continue,
+                Err(_)=>break,
             }
-            input.consume(len);
         }
     });
     let interactive = io::stdout().is_terminal();

@@ -51,6 +51,43 @@ mod tests {
         assert_eq!(select_daily(&roster,DAY-1),Some(GameId::BlockTarpit));
         assert_eq!(select_daily(&roster,DAY),Some(GameId::RogueAccess));
         assert_eq!(select_daily(&roster,2*DAY),Some(GameId::BlockTarpit));
+        let three=parse_schedule("block-tarpit\nrogue-access\nthe-counter").unwrap();
+        assert_eq!(select_daily(&three,2*DAY),Some(GameId::TheCounter));
+        assert_eq!(select_daily(&three,3*DAY),Some(GameId::BlockTarpit));
+        let four=parse_schedule("block-tarpit\nrogue-access\nthe-counter\nthe-depths").unwrap();
+        assert_eq!(select_daily(&four,3*DAY),Some(GameId::TheDepths));
+        assert_eq!(select_daily(&four,4*DAY),Some(GameId::BlockTarpit));
+        let five=parse_schedule("block-tarpit\nrogue-access\nthe-counter\nthe-depths\nnethack").unwrap();
+        assert_eq!(select_daily(&five,4*DAY),Some(GameId::NetHack));
+        assert_eq!(select_daily(&five,5*DAY),Some(GameId::BlockTarpit));
+        let six=parse_schedule("block-tarpit\nrogue-access\nthe-counter\nthe-depths\nnethack\npacket-paddle").unwrap();
+        assert_eq!(select_daily(&six,5*DAY),Some(GameId::PacketPaddle));
+        assert_eq!(select_daily(&six,6*DAY),Some(GameId::BlockTarpit));
+        let seven=parse_schedule("block-tarpit\nrogue-access\nthe-counter\nthe-depths\nnethack\npacket-paddle\nbrute-force-bricks").unwrap();
+        assert_eq!(select_daily(&seven,6*DAY),Some(GameId::BruteForceBricks));
+        assert_eq!(select_daily(&seven,7*DAY),Some(GameId::BlockTarpit));
+        let eight=parse_schedule("block-tarpit\nrogue-access\nthe-counter\nthe-depths\nnethack\npacket-paddle\nbrute-force-bricks\npacket-crossing").unwrap();
+        assert_eq!(select_daily(&eight,7*DAY),Some(GameId::PacketCrossing));
+        assert_eq!(select_daily(&eight,8*DAY),Some(GameId::BlockTarpit));
+        let nine=parse_schedule("block-tarpit\nrogue-access\nthe-counter\nthe-depths\nnethack\npacket-paddle\nbrute-force-bricks\npacket-crossing\nport-invaders").unwrap();
+        assert_eq!(select_daily(&nine,8*DAY),Some(GameId::PortInvaders));
+        assert_eq!(select_daily(&nine,9*DAY),Some(GameId::BlockTarpit));
+    }
+    #[test]
+    fn eleven_game_cycle_and_boundaries(){
+        let roster=parse_schedule("block-tarpit\nrogue-access\nthe-counter\nthe-depths\nnethack\npacket-paddle\nbrogue-ce\npacket-crossing\nport-invaders\nbrute-force-bricks\nangband").unwrap();
+        assert_eq!(roster.len(),11);
+        for day in 0..44u64{
+            let expected=roster[day as usize%11];
+            for second in [0,1,DAY/2,DAY-1]{assert_eq!(select_daily(&roster,day*DAY+second),Some(expected));}
+        }
+    }
+    #[test]
+    fn single_game_test_schedule_is_fixed_across_days() {
+        let roster=parse_schedule("block-tarpit\n# rogue-access").unwrap();
+        for day in 0..365 {
+            assert_eq!(select_daily(&roster,day*DAY),Some(GameId::BlockTarpit));
+        }
     }
     #[test]
     fn rejects_unknown_and_duplicate_ids() {

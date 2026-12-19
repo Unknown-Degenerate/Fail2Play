@@ -53,7 +53,7 @@ fn clean(tx: &Transaction<'_>, now: i64) -> rusqlite::Result<()> {
                [now.saturating_sub(STALE_MS)])?;
     // Drop stale or nonreciprocal links and pending garbage atomically.
     tx.execute(
-        "UPDATE match_player SET partner=NULL, pause_until_ms=0, incoming=0,incoming_patterns=0
+        "UPDATE match_player SET partner=NULL, pause_until_ms=0, incoming=0,incoming_patterns=0,incoming_cascades=0
          WHERE partner IS NOT NULL AND NOT EXISTS(
              SELECT 1 FROM match_player AS peer
              WHERE peer.id=match_player.partner AND peer.partner=match_player.id
@@ -83,6 +83,13 @@ impl MatchClient {
         conn.execute_batch(include_str!("../../../match_schema.sql"))?;
         conn.execute_batch("PRAGMA synchronous=NORMAL;")?;
         let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        // Upgrade existing session registries in-place under the write lock.
+        let has_cascades:bool=tx.query_row(
+            "SELECT EXISTS(SELECT 1 FROM pragma_table_info('match_player') WHERE name='incoming_cascades')",
+            [],|r|r.get(0))?;
+        if !has_cascades {
+            tx.execute_batch("ALTER TABLE match_player ADD COLUMN incoming_cascades INTEGER NOT NULL DEFAULT 0 CHECK(incoming_cascades BETWEEN 0 AND 1048575);")?;
+        }
         clean(&tx, now)?;
         let id = register(&tx, now, snapshot)?;
         tx.commit()?;
@@ -119,7 +126,7 @@ impl MatchClient {
             if let Some(peer) = candidate {
                 tx.execute(
                     "UPDATE match_player SET partner=CASE WHEN id=?1 THEN ?2 ELSE ?1 END,
-                        pause_until_ms=?3,incoming=0,incoming_patterns=0 WHERE id IN (?1,?2)",
+                        pause_until_ms=?3,incoming=0,incoming_patterns=0,incoming_cascades=0 WHERE id IN (?1,?2)",
                     params![id,peer,now.saturating_add(INTRO_MS)],
                 )?;
                 partner=Some(peer);
@@ -127,9 +134,9 @@ impl MatchClient {
         }
         let mut exchange=Exchange { rival: None, incoming: Attack::default() };
         if let Some(peer)=partner {
-            let (pause_until,pending,patterns):(i64,i64,i64)=tx.query_row(
-                "SELECT pause_until_ms,incoming,incoming_patterns FROM match_player WHERE id=?1",[id],
-                |r|Ok((r.get(0)?,r.get(1)?,r.get(2)?))
+            let (pause_until,pending,patterns,cascades):(i64,i64,i64,u32)=tx.query_row(
+                "SELECT pause_until_ms,incoming,incoming_patterns,incoming_cascades FROM match_player WHERE id=?1",[id],
+                |r|Ok((r.get(0)?,r.get(1)?,r.get(2)?,r.get(3)?))
             )?;
             let rival=tx.query_row(
                 "SELECT board,score,lines FROM match_player WHERE id=?1 AND partner=?2",
@@ -140,15 +147,19 @@ impl MatchClient {
             if !rival.valid() { return Err(rusqlite::Error::InvalidQuery); }
             if now >= pause_until {
                 if intended_peer == Some(peer) && !outgoing.is_empty() {
+                    let existing:u32=tx.query_row("SELECT incoming_cascades FROM match_player WHERE id=?1",
+                        [peer],|r|r.get(0))?;
+                    let mut queue=Attack { cascades:existing,..Attack::default() };
+                    queue.accumulate(outgoing);
                     tx.execute(
-                        "UPDATE match_player SET incoming=MIN(32,incoming+?1), incoming_patterns=MIN(4,incoming_patterns+?2) WHERE id=?3 AND partner=?4",
-                        params![outgoing.lines.min(MAX_PENDING),outgoing.patterns.min(MAX_PATTERNS),peer,id],
+                        "UPDATE match_player SET incoming=MIN(32,incoming+?1), incoming_patterns=MIN(4,incoming_patterns+?2),incoming_cascades=?3 WHERE id=?4 AND partner=?5",
+                        params![outgoing.lines.min(MAX_PENDING),outgoing.patterns.min(MAX_PATTERNS),queue.cascades,peer,id],
                     )?;
                 }
                 exchange.incoming=Attack { lines:pending.clamp(0,MAX_PENDING as i64) as u32,
-                    patterns:patterns.clamp(0,MAX_PATTERNS as i64) as u32 };
+                    patterns:patterns.clamp(0,MAX_PATTERNS as i64) as u32, cascades };
                 if !exchange.incoming.is_empty() {
-                    tx.execute("UPDATE match_player SET incoming=0,incoming_patterns=0 WHERE id=?1",[id])?;
+                    tx.execute("UPDATE match_player SET incoming=0,incoming_patterns=0,incoming_cascades=0 WHERE id=?1",[id])?;
                 }
             }
             exchange.rival=Some(Rival { id:peer,snapshot:rival,
@@ -159,9 +170,20 @@ impl MatchClient {
         Ok(exchange)
     }
 
+    /// Atomically leave only when unpaired, so a newly formed real duel
+    /// cannot be preempted by a local defensive opponent.
+    pub fn withdraw_if_solo(&mut self) -> rusqlite::Result<bool> {
+        let tx=self.conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let partner:Option<Option<i64>>=tx.query_row(
+            "SELECT partner FROM match_player WHERE id=?1",[self.id],|r|r.get(0)).optional()?;
+        if partner.flatten().is_some(){return Ok(false);}
+        tx.execute("DELETE FROM match_player WHERE id=?1",[self.id])?;
+        tx.commit()?;Ok(true)
+    }
+
     fn disconnect(&mut self) -> rusqlite::Result<()> {
         let tx=self.conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
-        tx.execute("UPDATE match_player SET partner=NULL,pause_until_ms=0,incoming=0,incoming_patterns=0 WHERE partner=?1",[self.id])?;
+        tx.execute("UPDATE match_player SET partner=NULL,pause_until_ms=0,incoming=0,incoming_patterns=0,incoming_cascades=0 WHERE partner=?1",[self.id])?;
         tx.execute("DELETE FROM match_player WHERE id=?1",[self.id])?;
         tx.commit()
     }
@@ -193,6 +215,26 @@ mod tests {
         Snapshot { board:vec![0;WIDTH*HEIGHT],score:n,lines:n }
     }
     #[test]
+    fn cascade_queue_round_trips_exact_heights_in_existing_registry(){
+        let db=Db::new();
+        // Simulate a pre-cascade registry, including the old legacy counters.
+        let conn=Connection::open(&db.0).unwrap();
+        let old=include_str!("../../../match_schema.sql").replace(
+            ",\n    incoming_cascades INTEGER NOT NULL DEFAULT 0 CHECK(incoming_cascades BETWEEN 0 AND 1048575)","");
+        conn.execute_batch(&old).unwrap();drop(conn);
+        let t=100_000;
+        let mut a=MatchClient::connect_at(&db.0,&snap(0),t).unwrap();
+        let mut b=MatchClient::connect_at(&db.0,&snap(0),t).unwrap();
+        a.poll_at(&snap(0),None,Attack::default(),t).unwrap();
+        let mut attack=Attack::cascade(5);attack.accumulate(Attack::cascade(12));
+        a.poll_at(&snap(0),Some(b.id),attack,t+INTRO_MS).unwrap();
+        a.poll_at(&snap(0),Some(b.id),Attack::cascade(8),t+INTRO_MS+1).unwrap();
+        let result=b.poll_at(&snap(0),Some(a.id),Attack::default(),t+INTRO_MS+2).unwrap();
+        assert_eq!(result.incoming.cascade_sizes().collect::<Vec<_>>(),vec![5,12,8]);
+        assert_eq!(result.incoming.lines,0);
+        assert_eq!(b.poll_at(&snap(0),Some(a.id),Attack::default(),t+INTRO_MS+3).unwrap().incoming,Attack::default());
+    }
+    #[test]
     fn two_players_match_pause_exchange_then_disconnect() {
         let db=Db::new(); let t=1000;
         let mut a=MatchClient::connect_at(&db.0,&snap(1),t).unwrap();
@@ -205,13 +247,29 @@ mod tests {
         assert_eq!(a_view.id,b.id);
         assert_eq!(a_view.snapshot.score,2);
         assert_eq!(a_view.pause_ms,1900);
-        a.poll_at(&snap(10),Some(b.id),Attack { lines:2,patterns:1 },t+INTRO_MS).unwrap();
+        a.poll_at(&snap(10),Some(b.id),Attack { lines:2, patterns:1 , ..Attack::default() },t+INTRO_MS).unwrap();
         let received=b.poll_at(&snap(2),Some(a.id),Attack::default(),t+INTRO_MS).unwrap();
-        assert_eq!(received.incoming,Attack { lines:2,patterns:1 });
+        assert_eq!(received.incoming,Attack { lines:2, patterns:1 , ..Attack::default() });
         assert_eq!(received.rival.unwrap().snapshot.score,10);
         assert_eq!(b.poll_at(&snap(2),Some(a.id),Attack::default(),t+INTRO_MS+1).unwrap().incoming,Attack::default());
         drop(b);
         assert!(a.poll_at(&snap(10),None,Attack::default(),t+INTRO_MS+2).unwrap().rival.is_none());
+    }
+    #[test]
+    fn solo_withdrawal_is_atomic_and_never_interrupts_a_paired_human() {
+        let db=Db::new();let t=1000;
+        let mut a=MatchClient::connect_at(&db.0,&snap(0),t).unwrap();
+        let mut b=MatchClient::connect_at(&db.0,&snap(0),t).unwrap();
+        b.poll_at(&snap(0),None,Attack::default(),t).unwrap();
+        // A has not polled yet, but B already paired them.
+        assert!(!a.withdraw_if_solo().unwrap());
+        drop(b);
+        assert!(a.withdraw_if_solo().unwrap());
+        let mut c=MatchClient::connect_at(&db.0,&snap(0),t).unwrap();
+        assert!(c.poll_at(&snap(0),None,Attack::default(),t).unwrap().rival.is_none());
+        drop(a);
+        let mut returned=MatchClient::connect_at(&db.0,&snap(0),t).unwrap();
+        assert_eq!(returned.poll_at(&snap(0),None,Attack::default(),t).unwrap().rival.unwrap().id,c.id);
     }
     #[test]
     fn four_players_make_two_independent_pairs() {
@@ -234,10 +292,10 @@ mod tests {
         let old=b.id;
         // Refresh A, then let B become stale.
         a.poll_at(&snap(0),Some(old),Attack::default(),t+STALE_MS-1).unwrap();
-        assert!(a.poll_at(&snap(0),Some(old),Attack { lines:2,patterns:1 },t+STALE_MS+1).unwrap().rival.is_none());
+        assert!(a.poll_at(&snap(0),Some(old),Attack { lines:2, patterns:1 , ..Attack::default() },t+STALE_MS+1).unwrap().rival.is_none());
         let mut c=MatchClient::connect_at(&db.0,&snap(0),t+STALE_MS+2).unwrap();
         c.poll_at(&snap(0),None,Attack::default(),t+STALE_MS+2).unwrap();
-        a.poll_at(&snap(0),Some(old),Attack { lines:2,patterns:1 },t+STALE_MS+INTRO_MS+2).unwrap();
+        a.poll_at(&snap(0),Some(old),Attack { lines:2, patterns:1 , ..Attack::default() },t+STALE_MS+INTRO_MS+2).unwrap();
         let result=c.poll_at(&snap(0),Some(a.id),Attack::default(),t+STALE_MS+INTRO_MS+2).unwrap();
         assert_eq!(result.incoming,Attack::default());
         drop(b);

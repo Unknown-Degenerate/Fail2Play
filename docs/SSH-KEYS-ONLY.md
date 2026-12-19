@@ -141,7 +141,7 @@ occurs inside an established encrypted connection. A connection with a rejected
 key cannot be handed to a different SSH server mid-session. Unknown usernames
 are not automatically accepted by the decoy; the intentional game account is
 `visitor`, with an empty password. Never present or reuse real credentials.
-The decoy uses its own host key and never grants a shell, even after 2000 lines.
+The decoy uses its own host key and never grants a shell, even after 2000 rows; reaching that display milestone never ends play.
 Verify its host fingerprint separately; do not disable host-key checking.
 The current demo host key is recreated on container recreation.
 

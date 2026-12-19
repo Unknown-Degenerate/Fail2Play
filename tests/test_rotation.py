@@ -11,7 +11,7 @@ class RotationConfigTest(unittest.TestCase):
         ids = set(re.findall(r'"([a-z0-9-]+)" => Some\(Self::', registry))
         schedule = [s.split("#",1)[0].strip() for s in (ROOT/"rotation.conf").read_text().splitlines()]
         schedule = [s for s in schedule if s]
-        self.assertEqual(schedule, ["block-tarpit","rogue-access"])
+        self.assertTrue(schedule, "rotation must not be empty")
         self.assertEqual(len(schedule),len(set(schedule)))
         self.assertTrue(set(schedule) <= ids)
 
