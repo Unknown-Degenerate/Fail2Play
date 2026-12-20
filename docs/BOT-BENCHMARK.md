@@ -110,7 +110,7 @@ zero errors in all six runs. Games ran one at a time, not concurrently.
 These figures come from the reported process CPU clock, not a cgroup
 usage sampling interval. The cgroup setting itself was verified.
 Native roguelikes, live SSH encryption/transport, production score writes,
-and shared Minecraft host performance are not measured by these results.
+and overall host performance are not measured by these results.
 
 Historical v0.14.0 (28 runs without worker errors on the same 22-logical-CPU
 host; 32 bots each): Block-Tarpit 0.31%, The Counter 0.37%,

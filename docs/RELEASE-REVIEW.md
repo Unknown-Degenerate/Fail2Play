@@ -76,7 +76,7 @@ Do not make main the production branch until CI and live gates pass.
   file size limits. Increase bounded capacity only if measured, not by removing caps.
 - [ ] Validate aggregate cgroup CPU <= 10% of host, including SSH transport,
   native games and score persistence. Existing bot measurements are not proof
-  of all eleven on this release. Measure Minecraft TPS/MSPT during concurrent load.
+  of all eleven on this release. Measure target-host performance during concurrent load.
 - [ ] Confinement audit: both sandbox routes, no host file/credentials, no network,
   no shell, no cross-session state, no unsafe control sequences or escape handling.
   Native upstream engines are not yet confirmed usable under the exact seccomp
@@ -211,7 +211,7 @@ also updated. Main remains eec20991 and must be merged through review.
   and completed six 32-bot, 60-second in-container runs with zero errors.
   Peak measured game-adapter CPU was 0.354% of host. All 192 requested bots
   were active across the sequential workloads. See [benchmark results](BOT-BENCHMARK.md).
-- [ ] Whole-service CPU/SSH and Minecraft impact on the target deployment;
+- [ ] Whole-service CPU/SSH and impact on the target deployment;
   a game-adapter benchmark is not whole-container usage sampling.
 - [x] Operator verified actual SQLite data and persistence on the idle
   service, including all three databases after initializing both shared worlds.
@@ -245,7 +245,7 @@ the intentional README resolution when merging; retain all game branches.
 The v1.0 source release scope is a controlled local/private installation,
 not approval for public network exposure. Public deployment, real SSH
 separation, stable decoy host keys, redistribution licensing/source obligations,
-Minecraft performance and other site-specific security gates must be verified
+host performance and other site-specific security gates must be verified
 independently. Do not publish binary images before resolving distribution
 obligations. Green CI and adapter benchmarks do not certify those gates.
 

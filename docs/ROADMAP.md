@@ -338,9 +338,7 @@ branches pin the game under test. Promote only after release gates pass.
 ### Eleven-game integration candidate
 
 The full UTC schedule is implemented in the integration branch. The
-readiness audit and Minecraft deployment instructions are in
-[RELEASE-REVIEW.md](RELEASE-REVIEW.md) and
-[MINECRAFT-HOST-DEPLOYMENT.md](MINECRAFT-HOST-DEPLOYMENT.md). Do not merge to
+readiness audit is in [RELEASE-REVIEW.md](RELEASE-REVIEW.md). Do not merge to
 main until the listed gates pass. The original per-game documentation is retained.
 
 ### v0.18.1 integration follow-up
@@ -411,9 +409,12 @@ main release commit.
 - [x] Verified all 11 UTC slots twice, all three existing database contents
   and SSH host key across service removal/recreation.
 - [x] Verified denial to one controlled IPv4 host listener with positive control.
-- [ ] Full runc rootless SSH gameplay/keypress matrix, remote command and
-  forwarding denial, wider network isolation including IPv6 where available,
-  full user-slice resource measurement, Minecraft timing and storage gates.
+- [x] Rootless runc SSH matrix: all eleven started and exited cleanly;
+  single-key actions for eight built-ins and native NetHack character creation
+  and keypad displacement. The original host key and database dumps were unchanged.
+- [ ] Brogue CE and Angband native movement/complete campaigns (startup/exit only tested).
+- [ ] Remote command and forwarding denial, wider network isolation including
+  IPv6 where available, full user-slice resource measurement and host performance/storage gates.
 - [ ] gVisor native confinement, SSH, all games and performance without
   relaxing policy. Blocked at OCI startup by the upstream systemd-cgroup
   authentication error.

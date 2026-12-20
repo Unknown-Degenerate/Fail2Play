@@ -30,7 +30,7 @@ state and Depths world state after service restart. All game development
 branches and dedicated documentation are retained.
 
 The v1.0 software baseline is for controlled local/private installation.
-Public exposure on a Minecraft host still requires the separate deployment
+Public exposure still requires the separate deployment
 security and resource checks in [release review](docs/RELEASE-REVIEW.md).
 
 ## Low CPU usage
@@ -114,14 +114,16 @@ the UTC carousel, all three SQLite databases and decoy key across recreation,
 and a controlled IPv4 host-access denial test. Six 32-bot workloads reported
 0.089–0.284% host CPU and zero errors. See the
 [rootless validation report](docs/ROOTLESS-DEPLOYMENT.md#operator-validation-report).
-Full SSH and wider isolation validation remain outstanding.
+All eleven games passed a real rootless SSH session and clean PTY exit;
+movement was verified for the eight built-ins and NetHack. Brogue CE and
+Angband received startup/exit smoke tests only. Wider isolation and
+whole-account resource validation remain outstanding.
 [gVisor](docs/GVISOR-COMPATIBILITY.md) is blocked by an upstream rootless
 systemd-cgroup startup error. Neither option changes the stable deployment.
 
 ## Deployment and documentation
 
 - [Release review and integration gates](docs/RELEASE-REVIEW.md)
-- [Minecraft host, dual-stack decoy and private management SSH](docs/MINECRAFT-HOST-DEPLOYMENT.md)
 - [Roadmap and separate game development branches](docs/ROADMAP.md)
 - [Key-only legitimate SSH](docs/SSH-KEYS-ONLY.md)
 - [Three-failure IPv4 lab scenario](docs/SSH-THREE-FAILURES.md)
@@ -130,7 +132,7 @@ systemd-cgroup startup error. Neither option changes the stable deployment.
 
 Default binding is localhost:2222. The empty-password visitor exists only in
 the decoy. No legitimate credentials are collected or reused. Do not expose it publicly before completing the deployment checks; never
-give it host credentials or mount Minecraft data.
+give it host credentials or mount unrelated host data.
 Preserve the named data volume, keep IP-linked scores private, and back up
 before schema changes. On an idle test service, use
 `python3 scripts/verify-persistence.py --restart` to back up SQLite databases

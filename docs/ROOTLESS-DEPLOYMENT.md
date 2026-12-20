@@ -3,7 +3,7 @@
 **Private testing only.** This is an independent Compose project; the stable
 Compose file, game rules, carousel, SSH configuration and volume remain
 unchanged. No VM is required, but rootless containers still share the host
-kernel. For a public decoy alongside an important Minecraft world, a separate
+kernel. For a public decoy on a host with important workloads, a separate
 VM remains the preferred boundary. Do not add public IPv4/IPv6 port mappings
 or redirect real SSH to this profile.
 
@@ -14,7 +14,7 @@ or redirect real SSH to this profile.
 - Read-only root filesystem; bounded noexec/nosuid/nodev temporary mounts;
   only the capabilities required for sshd and initialization; default seccomp
   plus no-new-privileges. Native-game restrictions are unchanged.
-- Fresh per-runtime score and private SSH host-key volumes. No Minecraft,
+- Fresh per-runtime score and private SSH host-key volumes. No unrelated data,
   real SSH keys, host directories, devices or Docker socket mounts.
 - IPv4 loopback port 2222 only; SSH forwarding remains disabled.
 - One running container, 10% of online logical host cores across all its
@@ -60,8 +60,8 @@ sudo loginctl enable-linger fail2play
 
 Ensure each subordinate range includes at least 65536 non-overlapping IDs.
 Do not add this account to docker, sudo, wheel, libvirt or other privileged
-groups. Do not use it for Minecraft, real SSH administration, secrets, or
-other workloads. Keep a separate administrator-owned checkout of this
+groups. Do not use it for real SSH administration, secrets, or other
+workloads. Keep a separate administrator-owned checkout of this
 revision for the firewall script. Use a genuine local login/session as
 fail2play (for example via an administrator's `machinectl shell fail2play@`
 if available); do NOT grant it SSH login on the real administration service.
@@ -113,7 +113,7 @@ python3 scripts/rootless-deploy.py build
 ```
 
 The build uses the existing native-engine build steps; it can consume more
-resources than gameplay. Schedule it away from Minecraft's busy periods.
+resources than gameplay. Schedule it away from other resource-intensive workloads.
 Never run a build while the decoy is accepting sessions.
 
 ## 3. Install the guard and run live tests
@@ -165,7 +165,7 @@ Use the following verification checklist on each intended deployment. The
 operator results below apply to one private test installation only:
 
 - Administrator: confirm `sudo ss -ltnp` shows just 127.0.0.1:2222 for the
-  new service, not 0.0.0.0, :: or the Minecraft address. From an authorized
+  new service, not 0.0.0.0, :: or a non-loopback address. From an authorized
   second LAN machine confirm the port is unreachable directly.
 - With the administrator's own harmless TCP test listener on a controlled
   private host/interface and port (also a controlled IPv6 listener if
@@ -190,7 +190,7 @@ operator results below apply to one private test installation only:
   profile-specific volumes. Confirm restart retains the decoy key fingerprint,
   high scores and appropriate persistent game state.
 - Measure actual cgroup values and the complete account/host CPU load;
-  check Minecraft MSPT/TPS under load; verify memory/PID behavior and storage
+  check target-host performance under load; verify memory/PID behavior and storage
   limits. Guard recheck after every firewall or networking change.
 - If any check fails, stop the service; do not add capabilities, disable the
   native sandbox, loosen firewall policy, or expose the port to work around it.
@@ -232,22 +232,29 @@ establish a statistically significant performance difference.
 | Port Invaders | 0.129% | 1.176 / 60.003 | 0.089% | 0 |
 
 Repeat measurements on the actual target server before drawing a conclusion
-about Minecraft performance. Raw benchmark reports and database/host-key
+about host performance. Raw benchmark reports and database/host-key
 identifiers remain private; no source IPs, database dumps or keys are
 published here.
 
 ### Remaining gates
 
-- [ ] Actual SSH gameplay, immediate input and clean exit for **all eleven**
-  games through this rootless SSH service. A successful simulated schedule
-  or direct native probe is not an SSH gameplay test.
+- [x] Actual rootless SSH matrix: all eleven started, accepted Ctrl-C and
+  restored the PTY. Eight built-in games verified single-byte actions;
+  NetHack verified character creation and single-byte keypad displacement.
+  Brogue CE and Angband verified startup and exit only. The disposable
+  test service was removed and the original host key and all existing
+  database logical dumps remained unchanged.
+- [ ] Brogue CE and Angband native movement and full campaigns.
+  The network test was blocked before its probes because the original
+  service was no longer running; restart with the normal launcher and
+  repeat before marking network or forwarding checks passed.
 - [ ] Remote-command and all forwarding denial tests on the rootless service.
 - [ ] Egress denial to additional operator-owned destinations, including
   IPv6 where available, and verify host-loopback denial and LAN non-ingress.
   The reported IPv4 result only establishes denial to the specific tested
   listener.
 - [ ] Measure total dedicated user-slice CPU/memory, including network and
-  runtime helpers, Minecraft tick time, storage growth, memory and PID
+  runtime helpers, host workload performance, storage growth, memory and PID
   pressure. Revalidate after firewall/daemon changes and reboots.
 - [ ] Repeat the runtime and confinement checks once an upstream gVisor
   fix is available. Do not disable cgroup, device or seccomp enforcement.

@@ -83,7 +83,7 @@ Use the normal runc instructions if you choose to continue testing runc.
 Complete the full rootless live checklist (all eleven games, SSH, carousel,
 multiplayer, restart persistence, isolation, resource limits and host
 CPU/memory benchmarking) under runsc separately. Compare the six existing
-32-bot, 60-second workloads to runc, monitor Minecraft MSPT, and retain
+32-bot, 60-second workloads to runc, monitor target-host performance, and retain
 results in a private operator report. A passing static syscall probe
 alone does not validate the complete SSH service.
 
