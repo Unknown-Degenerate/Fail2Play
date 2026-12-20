@@ -1,0 +1,48 @@
+Fail2Play — third-party software notices
+
+Original Fail2Play code: GNU General Public License, version 3 or (at your
+option) any later version (GPL-3.0-or-later). See LICENSE. This does not
+relicense separately executed upstream engines or third-party dependencies.
+
+NetHack 3.6.7
+  Project: https://www.nethack.org/
+  License: NetHack General Public License (NGPL).
+  License text: https://www.nethack.org/common/license.html
+  Copyright notices include Stichting Mathematisch Centrum and M. Stephenson;
+  preserve the complete notices in the upstream distribution.
+  scripts/build-nethack.sh verifies the original source archive, applies
+  scripts/nethack-keypad.patch and restricted build changes, and installs
+  the license, original archive and corresponding modified source archive
+  under /opt/fail2play/nethack in the container.
+
+Brogue Community Edition 1.14.1
+  Project: https://github.com/BrogueCE/BrogueCE
+  Pinned commit: 516bf818c6d9a624d2774fbd5f4ba74ddb1045a1
+  License: GNU Affero General Public License version 3 (see upstream
+  LICENSE.txt for complete terms and component-specific notices).
+  Credit: Brian Walker and Brogue CE contributors.
+  scripts/build-brogue-ce.sh builds the pinned terminal engine and retains
+  LICENSE.txt and BrogueCE-1.14.1-source.tar.gz under /opt/fail2play/brogue-ce.
+  The network-accessible game must provide corresponding source access
+  as required by the upstream license.
+
+Angband 4.2.5
+  Project: https://github.com/angband/angband
+  Pinned commit: 69e24dbb001818d5f902215e7a474d122e12202c
+  License: GPL version 2 distribution option (upstream also offers the
+  Angband license); see https://angband.readthedocs.io/en/latest/copying.html.
+  Credit: Robert A. Koeneke, James E. Wilson, Ben Harrison and contributors.
+  scripts/build-angband.sh retains the original source archive, modified
+  source archive and relative-path patch under /opt/fail2play/angband.
+  Preserve the upstream license, copyright notices and associated assets'
+  terms from those archives.
+
+Redistribution
+  These engines execute as separate processes. The Docker image also
+  contains OS packages and statically linked libraries, each with its own
+  terms. Preserve their source, notices and license texts as required.
+  Before distributing a binary/image or running a public network service,
+  verify exact corresponding source, build recipes and dependency obligations
+  for the delivered artifacts, including any source-access requirement for
+  Brogue CE. This notice does not replace the upstream license texts or
+  establish completed distribution compliance.

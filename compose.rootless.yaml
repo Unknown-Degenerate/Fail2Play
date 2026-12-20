@@ -1,0 +1,45 @@
+# Standalone optional profile. Never merge with compose.yaml or the public overlay.
+# Launch only through scripts/rootless-deploy.py after installing the netguard.
+name: fail2play-rootless
+services:
+  fail2play:
+    image: fail2play-rootless:local
+    build: .
+    runtime: ${F2P_ROOTLESS_RUNTIME:-runc}
+    entrypoint: ["/usr/local/bin/fail2play-rootless-entrypoint"]
+    ports:
+      - "127.0.0.1:2222:2222"
+    read_only: true
+    tmpfs:
+      - /run:size=16m,mode=0755,nosuid,nodev,noexec
+      - /tmp:size=8m,mode=1777,nosuid,nodev,noexec
+    volumes:
+      - scores:/data
+      - host-keys:/var/lib/fail2play/hostkeys
+    cap_drop:
+      - ALL
+    # sshd privilege separation, UID switching, PTY ownership and init.
+    cap_add:
+      - CHOWN
+      - DAC_OVERRIDE
+      - FOWNER
+      - KILL
+      - SETGID
+      - SETUID
+      - SYS_CHROOT
+      - AUDIT_WRITE
+    security_opt:
+      - no-new-privileges:true
+    pids_limit: 64
+    mem_limit: 128m
+    memswap_limit: 128m
+    cpus: "${F2P_ROOTLESS_CPU:-0.10}"
+    logging:
+      options:
+        max-size: "10m"
+        max-file: "2"
+    # Never restart unattended before the host egress guard is reinstalled.
+    restart: "no"
+volumes:
+  scores:
+  host-keys:

@@ -1,0 +1,26 @@
+name: fail2play
+services:
+  fail2play:
+    build: .
+    ports:
+      - "${TARPIT_BIND_ADDRESS:-127.0.0.1}:${TARPIT_HOST_PORT:-2222}:2222"
+    read_only: true
+    tmpfs:
+      - /run:size=16m,mode=0755
+      - /tmp:size=8m,mode=1777
+    volumes:
+      - high-scores:/data
+    security_opt:
+      - no-new-privileges:true
+    pids_limit: 64
+    mem_limit: 128m
+    cpus: "${TARPIT_CPU_LIMIT:-0.10}"
+    logging:
+      options:
+        max-size: "10m"
+        max-file: "2"
+    restart: unless-stopped
+volumes:
+  high-scores:
+    # Reuse the v0.5.0 default Docker volume after the project rename.
+    name: "${FAIL2PLAY_SCORE_VOLUME:-block-tarpit_high-scores}"
