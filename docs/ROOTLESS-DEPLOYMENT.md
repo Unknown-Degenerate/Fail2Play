@@ -93,7 +93,10 @@ docker --host "unix:///run/user/$(id -u)/docker.sock" info
 
 Require rootless security options, cgroup v2 and systemd cgroup driver.
 If resource controllers are missing, follow Docker/systemd's supported
-delegation instructions rather than disabling enforcement. RootlessKit's
+[delegation instructions](https://docs.docker.com/engine/security/rootless/tips/#limiting-resources) rather than disabling enforcement.
+If the rootful Docker daemon is already running, the official rootless
+installer also supports `dockerd-rootless-setuptool.sh install --force`; this
+leaves the original daemon in place. Do not share its socket. RootlessKit's
 slirp4netns port driver supports source IP propagation for IPv4; actual
 client address behavior must still be tested. This profile is loopback-only
 and its egress guard must not be used as a claim of full network isolation.
@@ -148,14 +151,18 @@ ssh -tt -p 2222 visitor@127.0.0.1
 ```
 
 Use only the regular empty-password visitor login; do not enter any real
-credentials. If the port is occupied, stop the conflicting service or abort.
+credentials. If the port is occupied, stop only the identified conflicting
+service or abort. A previous rootful Fail2Play listener on 2222 can prevent
+RootlessKit's slirp4netns forwarding from being established; inspect the
+listener with `sudo ss -ltnp 'sport = :2222'` rather than removing the firewall.
 The launcher cannot change a running stable stack. Host-side test clients
 must run under a different account because the guard also blocks the
 dedicated fail2play account's own outgoing IP connections.
 
 ## 4. Verify isolation and compatibility
 
-These are **pending live validation** checks, not results:
+Use the following verification checklist on each intended deployment. The
+operator results below apply to one private test installation only:
 
 - Administrator: confirm `sudo ss -ltnp` shows just 127.0.0.1:2222 for the
   new service, not 0.0.0.0, :: or the Minecraft address. From an authorized
@@ -187,6 +194,66 @@ These are **pending live validation** checks, not results:
   limits. Guard recheck after every firewall or networking change.
 - If any check fails, stop the service; do not add capabilities, disable the
   native sandbox, loosen firewall policy, or expose the port to work around it.
+
+
+## Operator validation report
+
+Operator-reported results on 19 December 2026, using a 22-logical-CPU Linux
+host, the dedicated rootless runc service, slirp4netns and the UID egress
+guard. These are observed results, not a general security certification.
+
+| Check | Observed result |
+|---|---|
+| Rootless daemon and restricted service startup | Passed launcher start/check; container CPU budget 2.20 logical cores, 128 MiB RAM, no swap and 64 PID limit. |
+| Dedicated systemd user slice | Configured/confirmed 2.20 CPU-seconds per second. Helper inclusion and total measured slice CPU remain to be verified. |
+| Native isolation probes | NetHack, Brogue CE, Angband all passed under runc. |
+| Host SSH listener and fingerprint | Observed only 127.0.0.1:2222; SSH presented the expected decoy fingerprint. |
+| IPv4 egress to a host-controlled LAN listener | Positive host control reached the listener; visitor container connection failed; nftables rejected packet counter increased from 6 to 8. |
+| UTC selection | 66 checks: 22 simulated UTC days, three times per day, all eleven slots twice, non-UTC TZ; passed without changing host clock. |
+| Persistent state | All three SQLite databases passed integrity and logical-dump comparison across service removal/recreation; decoy host-key fingerprint unchanged. Counter and Depths databases were initialized before the final check. |
+| Load test | Six sequential 60-second workloads with 32 requested, started and active bots each (192 bot slots total); zero reported errors. |
+| gVisor | Blocked before any game starts: systemd authentication error during OCI runtime creation. |
+
+### CPU comparison
+
+The earlier v1.0 measurements and rootless measurements both report game
+benchmark process CPU, normalized by 22 online logical CPUs. Each is a
+single 60-second run with 32 bots per game. These do not measure whole-host
+or complete daemon/slice overhead, memory pressure, or latency; they do not
+establish a statistically significant performance difference.
+
+| Game | Earlier rootful host CPU | Rootless CPU seconds / elapsed seconds | Rootless reported host CPU | Errors |
+|---|---:|---:|---:|---:|
+| Block-Tarpit | 0.225% | 3.055 / 60.202 | 0.231% | 0 |
+| The Counter | 0.313% | 3.758 / 60.058 | 0.284% | 0 |
+| Packet Paddle | 0.307% | 3.111 / 60.503 | 0.234% | 0 |
+| Brute Force Bricks | 0.354% | 2.648 / 60.002 | 0.201% | 0 |
+| Packet Crossing | 0.131% | 1.471 / 60.005 | 0.111% | 0 |
+| Port Invaders | 0.129% | 1.176 / 60.003 | 0.089% | 0 |
+
+Repeat measurements on the actual target server before drawing a conclusion
+about Minecraft performance. Raw benchmark reports and database/host-key
+identifiers remain private; no source IPs, database dumps or keys are
+published here.
+
+### Remaining gates
+
+- [ ] Actual SSH gameplay, immediate input and clean exit for **all eleven**
+  games through this rootless SSH service. A successful simulated schedule
+  or direct native probe is not an SSH gameplay test.
+- [ ] Remote-command and all forwarding denial tests on the rootless service.
+- [ ] Egress denial to additional operator-owned destinations, including
+  IPv6 where available, and verify host-loopback denial and LAN non-ingress.
+  The reported IPv4 result only establishes denial to the specific tested
+  listener.
+- [ ] Measure total dedicated user-slice CPU/memory, including network and
+  runtime helpers, Minecraft tick time, storage growth, memory and PID
+  pressure. Revalidate after firewall/daemon changes and reboots.
+- [ ] Repeat the runtime and confinement checks once an upstream gVisor
+  fix is available. Do not disable cgroup, device or seccomp enforcement.
+
+The rootless profile is suitable for continued controlled private validation
+only. Do not interpret these results as a public deployment approval.
 
 ## 5. Stop and update
 

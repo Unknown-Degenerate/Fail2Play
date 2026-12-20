@@ -402,8 +402,21 @@ main release commit.
 
 - [x] Standalone rootless Compose profile, guarded launcher, and offline contracts.
 - [x] Document gVisor compatibility requirements and prepare native runtime probes.
-- [ ] Verify runc rootless SSH, all games, no egress, persistence and collective host load.
-- [ ] Verify gVisor native confinement, SSH, all games and performance without relaxing policy.
+- [x] Operator verified runc service startup, three native isolation probes,
+  loopback listener and matching host fingerprint.
+- [x] Verified container quota (2.20 logical CPUs), memory and PID limits,
+  and configured dedicated user-slice CPU quota on 22 logical CPUs.
+- [x] Six sequential rootless 32-bot runs with zero reported errors;
+  maximum reported game CPU load 0.284% of the host.
+- [x] Verified all 11 UTC slots twice, all three existing database contents
+  and SSH host key across service removal/recreation.
+- [x] Verified denial to one controlled IPv4 host listener with positive control.
+- [ ] Full runc rootless SSH gameplay/keypress matrix, remote command and
+  forwarding denial, wider network isolation including IPv6 where available,
+  full user-slice resource measurement, Minecraft timing and storage gates.
+- [ ] gVisor native confinement, SSH, all games and performance without
+  relaxing policy. Blocked at OCI startup by the upstream systemd-cgroup
+  authentication error.
 - [ ] Evaluate private VM deployment separately before any public exposure.
 
 See [rootless deployment](ROOTLESS-DEPLOYMENT.md) and [gVisor compatibility](GVISOR-COMPATIBILITY.md).

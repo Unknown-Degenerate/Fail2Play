@@ -1,13 +1,27 @@
 # gVisor compatibility investigation
 
-Status: **unverified runtime experiment**; upstream documentation reviewed,
-test harness prepared. No runsc execution was available in the development
-environment. Do not advertise gVisor compatibility or deploy it publicly.
+Status: **blocked runtime experiment**. On 19 December 2026, the operator
+passed the three rootless runc native probes. The runsc attempt failed
+during OCI runtime creation, before NetHack began:
+
+```text
+OCI runtime create failed: creating container:
+systemd error: Interactive authentication required.
+```
+
+This matches the still-open upstream
+[issue #11543](https://github.com/gvisor/gvisor/issues/11543) and proposed
+[systemd user-manager fix #13853](https://github.com/gvisor/gvisor/pull/13853).
+The reported failure is not a NetHack error; none of the three runsc native
+probes completed. Version-specific validation remains pending. Do not use
+unsafe test flags, grant system-wide policy authorization, or ignore cgroups
+to work around the failure.
 
 gVisor adds a userspace application kernel boundary between container
 applications and the host kernel. It is not equivalent to a separate VM.
-The supported default rootless runtime remains the runc candidate; its live
-tests are likewise pending.
+Continue with runc for private testing; see the
+[operator validation report](ROOTLESS-DEPLOYMENT.md#operator-validation-report).
+Do not advertise gVisor compatibility or deploy this experiment publicly.
 
 | Fail2Play dependency | Finding / required validation |
 |---|---|

@@ -109,8 +109,14 @@ duel ends on victory, defeat or disconnection.
 
 A separate [rootless profile](docs/ROOTLESS-DEPLOYMENT.md) uses dedicated
 state, a rootless daemon, a host egress guard and loopback-only SSH.
-[gVisor compatibility](docs/GVISOR-COMPATIBILITY.md) is under investigation.
-Both require live validation before use; neither changes the stable deployment.
+The operator verified rootless runc startup, three native isolation probes,
+the UTC carousel, all three SQLite databases and decoy key across recreation,
+and a controlled IPv4 host-access denial test. Six 32-bot workloads reported
+0.089–0.284% host CPU and zero errors. See the
+[rootless validation report](docs/ROOTLESS-DEPLOYMENT.md#operator-validation-report).
+Full SSH and wider isolation validation remain outstanding.
+[gVisor](docs/GVISOR-COMPATIBILITY.md) is blocked by an upstream rootless
+systemd-cgroup startup error. Neither option changes the stable deployment.
 
 ## Deployment and documentation
 
