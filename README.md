@@ -105,21 +105,24 @@ matchmaking after 30 seconds. Completed practice rounds restart automatically;
 a fresh shared match begins when both eligible players are paired. A human
 duel ends on victory, defeat or disconnection.
 
-## Optional hardened deployment (experimental)
+## Optional hardened deployment (private preview)
 
 A separate [rootless profile](docs/ROOTLESS-DEPLOYMENT.md) uses dedicated
 state, a rootless daemon, a host egress guard and loopback-only SSH.
 The operator verified rootless runc startup, three native isolation probes,
-the UTC carousel, all three SQLite databases and decoy key across recreation,
-and a controlled IPv4 host-access denial test. Six 32-bot workloads reported
-0.089–0.284% host CPU and zero errors. See the
-[rootless validation report](docs/ROOTLESS-DEPLOYMENT.md#operator-validation-report).
-All eleven games passed a real rootless SSH session and clean PTY exit;
-movement was verified for the eight built-ins and NetHack. Brogue CE and
-Angband received startup/exit smoke tests only. Wider isolation and
-whole-account resource validation remain outstanding.
-[gVisor](docs/GVISOR-COMPATIBILITY.md) is blocked by an upstream rootless
-systemd-cgroup startup error. Neither option changes the stable deployment.
+all eleven UTC slots and SSH sessions, all three SQLite databases and decoy
+key across recreation, remote-command/TCP-forwarding denial and controlled
+IPv4 egress denial. Eight built-ins and NetHack verified single-key actions;
+Brogue CE and Angband received startup/exit smoke tests only.
+Six sequential 32-bot workloads including runtime helpers averaged **0.195%
+host CPU**, with a highest workload average of **0.260%**, zero reported bot
+errors and zero CPU-throttled periods. Internal bots do not simulate
+concurrent SSH clients. See the [rootless validation report](docs/ROOTLESS-DEPLOYMENT.md#operator-validation-report).
+Non-loopback IPv6 and second-device LAN ingress remain unverified; use
+[the validation harness](docs/ROOTLESS-VALIDATION.md) before deployment.
+[gVisor](docs/GVISOR-COMPATIBILITY.md) remains experimental and blocked by
+an upstream rootless systemd-cgroup startup error. The normal deployment
+is unchanged; the rootless runc profile is for controlled private use only.
 
 ## Deployment and documentation
 

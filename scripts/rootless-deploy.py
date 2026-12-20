@@ -7,6 +7,7 @@ import json
 import os
 from pathlib import Path
 import pwd
+import re
 import socket
 import stat
 import subprocess
@@ -123,9 +124,15 @@ def compose_args(runtime):
             "-f", str(ROOT / "compose.rootless.yaml")]
 
 
-def validate_container(inspect, cpus, runtime):
+def validate_container(inspect, cpus, runtime, *, validation_project=None):
     host = inspect["HostConfig"]
     project = "fail2play-rootless" if runtime == "runc" else "fail2play-gvisor"
+    # Used only by the separate operator validation harness. Never select
+    # this project through the deployment CLI or reuse production volumes.
+    if validation_project is not None:
+        if runtime != "runc" or not re.fullmatch(r"fail2play-validation-[0-9a-f]{12}", validation_project):
+            raise RuntimeError("Invalid disposable validation project")
+        project = validation_project
     opts = host.get("SecurityOpt") or []
     caps = {c.removeprefix("CAP_") for c in host.get("CapAdd") or []}
     if (host["Privileged"] or host["NetworkMode"] != project + "_default" or

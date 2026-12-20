@@ -205,13 +205,17 @@ guard. These are observed results, not a general security certification.
 | Check | Observed result |
 |---|---|
 | Rootless daemon and restricted service startup | Passed launcher start/check; container CPU budget 2.20 logical cores, 128 MiB RAM, no swap and 64 PID limit. |
-| Dedicated systemd user slice | Configured/confirmed 2.20 CPU-seconds per second. Helper inclusion and total measured slice CPU remain to be verified. |
+| Dedicated systemd user slice | Configured/confirmed 2.20 CPU-seconds per second; rootlesskit, slirp4netns, dockerd, containerd and containerd-shim observed inside the measured slice. |
 | Native isolation probes | NetHack, Brogue CE, Angband all passed under runc. |
 | Host SSH listener and fingerprint | Observed only 127.0.0.1:2222; SSH presented the expected decoy fingerprint. |
 | IPv4 egress to a host-controlled LAN listener | Positive host control reached the listener; visitor container connection failed; nftables rejected packet counter increased from 6 to 8. |
 | UTC selection | 66 checks: 22 simulated UTC days, three times per day, all eleven slots twice, non-UTC TZ; passed without changing host clock. |
 | Persistent state | All three SQLite databases passed integrity and logical-dump comparison across service removal/recreation; decoy host-key fingerprint unchanged. Counter and Depths databases were initialized before the final check. |
 | Load test | Six sequential 60-second workloads with 32 requested, started and active bots each (192 bot slots total); zero reported errors. |
+| Real SSH | All eleven games started and exited; eight built-ins and NetHack verified single-key actions and PTY restoration. Brogue CE and Angband startup/exit only. |
+| SSH confinement | Operator reported successful remote-command denial, direct and remote TCP forwarding rejection and effective forwarding-policy checks. |
+| Host network | Loopback-only listener confirmed; controlled IPv4 host and loopback-alias TCP probes denied. Non-loopback IPv6 and second-device LAN ingress skipped. |
+| Whole-account load | Six separate 32-bot runs, 0.195% average host CPU, maximum workload average 0.260%, zero CPU-throttled periods and zero bot errors. |
 | gVisor | Blocked before any game starts: systemd authentication error during OCI runtime creation. |
 
 ### CPU comparison
@@ -236,6 +240,47 @@ about host performance. Raw benchmark reports and database/host-key
 identifiers remain private; no source IPs, database dumps or keys are
 published here.
 
+### Whole-account resource measurement
+
+A separate operator run sampled the dedicated user slice, including its
+runtime helpers. All six games ran sequentially with 32 internal bots each,
+not 192 concurrent bots or 32 SSH connections. The cgroup CPU quota was
+2.20 logical cores (10% of 22 online logical CPUs).
+
+| Game | Sample wall s | Slice CPU s | Host CPU | CPU-throttled periods |
+|---|---:|---:|---:|---:|
+| Block-Tarpit | 61.027 | 3.064 | 0.228% | 0 |
+| The Counter | 61.026 | 3.485 | 0.260% | 0 |
+| Packet Paddle | 61.027 | 3.102 | 0.231% | 0 |
+| Brute Force Bricks | 61.031 | 3.022 | 0.225% | 0 |
+| Packet Crossing | 61.038 | 1.618 | 0.120% | 0 |
+| Port Invaders | 61.038 | 1.457 | 0.109% | 0 |
+
+Totals: 15.748 CPU-seconds over 366.186 wall-seconds, or 0.195% of host
+CPU capacity averaged over the full run. Highest workload-average CPU was
+0.260% of host (2.60% of the allowed CPU capacity). All 192 requested bot
+slots were active, with zero reported errors. This scope includes the
+dedicated slice's descendants, not external SSH client work or all kernel
+and unrelated host overhead.
+
+Peak sampled slice memory was 4.18 GiB, and peak sampled task count was
+141 (including threads and runtime helpers). A separate idle post-run
+memory.stat snapshot reported 107.29 MiB anonymous memory, 3,903.35 MiB
+filesystem-backed memory (3,880.94 MiB inactive file pages), and 232.18 MiB
+kernel memory (222.31 MiB reclaimable slab; a subset of kernel memory).
+These overlapping subcategories must not be added together. The high
+memory.current value was predominantly file cache, not 4.18 GiB of
+anonymous game memory. Inactive file pages and reclaimable slab are
+potentially reclaimable, not guaranteed free memory. See the
+[Linux cgroup v2 memory accounting documentation](https://docs.kernel.org/admin-guide/cgroup-v2.html#memory).
+
+The slice's own memory.max was max (no explicit hard memory cap at that
+level) and pids.max was 75,595 on the test host. The container's 128 MiB
+memory/no-swap and 64-task limits remained separate. Do not interpret
+those container limits as a bound on the entire account. Evaluate tighter
+parent-slice limits during a maintenance window and validate peak load,
+OOM/PID behavior, storage growth and host impact before external use.
+
 ### Remaining gates
 
 - [x] Actual rootless SSH matrix: all eleven started, accepted Ctrl-C and
@@ -244,18 +289,20 @@ published here.
   Brogue CE and Angband verified startup and exit only. The disposable
   test service was removed and the original host key and all existing
   database logical dumps remained unchanged.
-- [ ] Brogue CE and Angband native movement and full campaigns.
-  The network test was blocked before its probes because the original
-  service was no longer running; restart with the normal launcher and
-  repeat before marking network or forwarding checks passed.
-- [ ] Remote-command and all forwarding denial tests on the rootless service.
-- [ ] Egress denial to additional operator-owned destinations, including
-  IPv6 where available, and verify host-loopback denial and LAN non-ingress.
-  The reported IPv4 result only establishes denial to the specific tested
-  listener.
-- [ ] Measure total dedicated user-slice CPU/memory, including network and
-  runtime helpers, host workload performance, storage growth, memory and PID
-  pressure. Revalidate after firewall/daemon changes and reboots.
+- [x] Remote-command denial, direct/remote TCP forwarding rejection and
+  effective forwarding-policy checks. Agent/X11/tunnel policy only, not
+  live credential or tunnel tests.
+- [x] Loopback-only host binding and controlled IPv4 host/loopback-alias
+  egress denial. This establishes denial only for the tested destinations.
+- [x] Dedicated user-slice CPU, sampled memory/task peaks and post-run memory
+  breakdown measured during/after six internal 32-bot workloads.
+- [ ] Brogue CE and Angband native movement; full native campaigns.
+- [ ] Non-loopback IPv6 egress, controlled peer egress and LAN non-ingress
+  from another device on the actual host/network. IPv6 and LAN ingress
+  were explicitly skipped; controlled peer egress has not been demonstrated.
+- [ ] Concurrent SSH sessions and transport resource usage, target-host
+  performance, storage growth, parent-slice memory/task limits and pressure
+  behavior. Revalidate after firewall/daemon changes and reboots.
 - [ ] Repeat the runtime and confinement checks once an upstream gVisor
   fix is available. Do not disable cgroup, device or seccomp enforcement.
 

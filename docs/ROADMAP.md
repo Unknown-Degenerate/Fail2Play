@@ -413,8 +413,15 @@ main release commit.
   single-key actions for eight built-ins and native NetHack character creation
   and keypad displacement. The original host key and database dumps were unchanged.
 - [ ] Brogue CE and Angband native movement/complete campaigns (startup/exit only tested).
-- [ ] Remote command and forwarding denial, wider network isolation including
-  IPv6 where available, full user-slice resource measurement and host performance/storage gates.
+- [x] Remote command denial, direct/remote TCP forwarding rejection, effective
+  forwarding policy and controlled IPv4 egress/loopback-alias isolation.
+- [x] Whole dedicated user-slice resource measurement: six sequential 32-bot
+  workloads, 0.195% average host CPU, highest workload average 0.260%, zero
+  errors/throttling. Post-run memory largely file cache; parent memory/task
+  hardening remains distinct from the verified container limits.
+- [ ] Non-loopback IPv6 and second-device LAN ingress (skipped), additional
+  controlled peer egress, concurrent SSH load, parent-slice memory/task
+  pressure, host performance and storage gates.
 - [ ] gVisor native confinement, SSH, all games and performance without
   relaxing policy. Blocked at OCI startup by the upstream systemd-cgroup
   authentication error.

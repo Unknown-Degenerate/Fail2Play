@@ -115,3 +115,13 @@ and overall host performance are not measured by these results.
 Historical v0.14.0 (28 runs without worker errors on the same 22-logical-CPU
 host; 32 bots each): Block-Tarpit 0.31%, The Counter 0.37%,
 Packet Paddle 0.37%, Brute Force Bricks 0.19% host CPU.
+
+
+## Rootless whole-account sample (operator report, 2026-12-19)
+
+The optional private runc profile was measured using the dedicated user
+slice, including runtime helpers. Six games, 32 active internal bots each,
+one at a time, on a 22-logical-CPU host: **0.195% average host CPU**, highest
+workload average **0.260%**, zero bot errors and zero CPU-throttled periods.
+These are internal workloads rather than concurrent SSH clients. See the
+[per-game whole-account results and memory breakdown](ROOTLESS-DEPLOYMENT.md#whole-account-resource-measurement).
