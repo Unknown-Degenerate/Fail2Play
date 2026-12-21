@@ -19,7 +19,7 @@ RUN /usr/local/bin/build-nethack /opt/fail2play/nethack
 FROM rust:1.85-bookworm AS builder
 WORKDIR /src
 COPY Cargo.toml Cargo.lock ./
-COPY match_schema.sql rotation.conf ./
+COPY match_schema.sql rotation.conf rotation.nt.conf ./
 COPY src ./src
 RUN cargo test --locked && cargo build --release --locked
 

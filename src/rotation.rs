@@ -83,6 +83,18 @@ mod tests {
         }
     }
     #[test]
+    fn nt_schedule_excludes_unported_native_engines(){
+        let nt=parse_schedule(include_str!("../rotation.nt.conf")).unwrap();
+        let linux=parse_schedule(include_str!("../rotation.conf")).unwrap();
+        let expected:Vec<_>=linux.into_iter().filter(|g|
+            !matches!(g,GameId::NetHack|GameId::BrogueCe|GameId::Angband)).collect();
+        assert_eq!(nt,expected);
+        assert_eq!(nt.len(),8);
+        for day in 0..16u64 {
+            assert_eq!(select_daily(&nt,day*DAY),Some(nt[(day%8) as usize]));
+        }
+    }
+    #[test]
     fn single_game_test_schedule_is_fixed_across_days() {
         let roster=parse_schedule("block-tarpit\n# rogue-access").unwrap();
         for day in 0..365 {

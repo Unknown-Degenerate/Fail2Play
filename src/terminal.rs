@@ -1,8 +1,15 @@
 //! Bounded input and output shared by every built-in terminal game.
-use std::io::{self, IsTerminal, Read, Write};
+use std::io::{self, Read, Write};
+#[cfg(not(windows))]
+use std::io::IsTerminal;
 use std::sync::mpsc::{self, SyncSender, Receiver};
 use std::thread;
 use std::time::Duration;
+
+#[cfg(windows)]
+mod nt;
+#[cfg(windows)]
+use nt::KeypressMode;
 
 // Configure the *actual* input terminal, not only the SSH shell wrapper.
 // This covers direct cargo runs and Docker exec too. A real TTY must never
@@ -42,9 +49,9 @@ impl Drop for KeypressMode {
     }
 }
 
-#[cfg(not(unix))]
+#[cfg(not(any(unix, windows)))]
 struct KeypressMode;
-#[cfg(not(unix))]
+#[cfg(not(any(unix, windows)))]
 impl KeypressMode {
     fn enter() -> io::Result<Option<Self>> {
         if io::stdin().is_terminal() {
@@ -81,8 +88,17 @@ pub(crate) fn run_with_io<F>(game: F) -> io::Result<()>
 where F: FnOnce(&mut FrameWriter, Receiver<u8>, bool) -> io::Result<()> {
     let _keypress_mode=KeypressMode::enter()
         .map_err(|e|io::Error::new(e.kind(),format!("cannot enable immediate terminal input: {e}")))?;
+    #[cfg(windows)]
+    let console_input = _keypress_mode.as_ref().map(|mode| mode.handle);
+    #[cfg(windows)]
+    let mut console_output = nt::Output::new()?;
     let (tx, rx) = mpsc::sync_channel::<u8>(64);
     thread::spawn(move || {
+        #[cfg(windows)]
+        if let Some(handle) = console_input {
+            nt::read_keys(handle, tx);
+            return;
+        }
         let stdin = io::stdin();
         let mut input = stdin.lock();
         let mut byte=[0u8;1];
@@ -95,6 +111,9 @@ where F: FnOnce(&mut FrameWriter, Receiver<u8>, bool) -> io::Result<()> {
             }
         }
     });
+    #[cfg(windows)]
+    let interactive = console_output.is_some();
+    #[cfg(not(windows))]
     let interactive = io::stdout().is_terminal();
     let (frame_tx, frame_rx) = mpsc::sync_channel::<Vec<u8>>(4);
     let (done_tx, done_rx) = mpsc::channel();
@@ -102,8 +121,15 @@ where F: FnOnce(&mut FrameWriter, Receiver<u8>, bool) -> io::Result<()> {
         let stdout = io::stdout();
         let mut out = stdout.lock();
         for frame in frame_rx {
+            #[cfg(windows)]
+            if let Some(console) = console_output.as_mut() {
+                if console.write_frame(&frame).is_err() { break; }
+                continue;
+            }
             if out.write_all(&frame).and_then(|_| out.flush()).is_err() { break; }
         }
+        #[cfg(windows)]
+        drop(console_output);
         let _ = done_tx.send(());
     });
     let mut writer = FrameWriter { tx: frame_tx, buf: Vec::new() };

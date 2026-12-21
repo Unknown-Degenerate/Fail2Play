@@ -9,9 +9,18 @@ use std::io;
 use std::time::SystemTime;
 
 fn main() -> io::Result<()> {
+    #[cfg(windows)]
+    if std::env::var_os("SSH_CONNECTION").is_some() {
+        return Err(io::Error::new(io::ErrorKind::Unsupported,
+            "NT port is local-only until confinement and transport are verified"));
+    }
     // This schedule is embedded at build time, is not provided by SSH clients,
     // and cannot name a filesystem path or an arbitrary command.
-    let schedule = rotation::parse_schedule(include_str!("../rotation.conf"))
+    #[cfg(windows)]
+    let schedule_text = include_str!("../rotation.nt.conf");
+    #[cfg(not(windows))]
+    let schedule_text = include_str!("../rotation.conf");
+    let schedule = rotation::parse_schedule(schedule_text)
         .map_err(|err| io::Error::new(io::ErrorKind::InvalidData, err))?;
     let args:Vec<_>=std::env::args().skip(1).collect();
     let diagnostic=matches!(args.as_slice(),[flag,_] if flag=="--today-at")

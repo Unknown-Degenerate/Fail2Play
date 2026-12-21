@@ -56,8 +56,9 @@ struct Temp(PathBuf);
 impl Temp {
     fn create()->io::Result<Self>{
         let path=std::env::temp_dir().join(format!("fail2play-bench-{}-{}",std::process::id(),stamp()?));
-        let mut builder=fs::DirBuilder::new();
-        #[cfg(unix)] {use std::os::unix::fs::DirBuilderExt;builder.mode(0o700);}
+        let builder=fs::DirBuilder::new();
+        #[cfg(unix)]
+        let builder={use std::os::unix::fs::DirBuilderExt; let mut builder=builder;builder.mode(0o700);builder};
         builder.create(&path)?;Ok(Self(path))
     }
 }
