@@ -33,11 +33,16 @@ $(BUILD)/crossing-test$(EXEEXT): tests/crossing_test.c src/crossing.c src/crossi
 $(BUILD)/tarpit-test$(EXEEXT): tests/tarpit_test.c src/tarpit.c src/tarpit_defense.c src/tarpit.h src/tarpit_defense.h src/move.h | $(BUILD)
 	$(CC) $(CPPFLAGS) $(CFLAGS) $(WARN) $(LDFLAGS) tests/tarpit_test.c src/tarpit.c src/tarpit_defense.c -o "$@"
 
-test: $(BUILD)/tarpit-test$(EXEEXT) $(BUILD)/crossing-test$(EXEEXT) $(BUILD)/counter-test$(EXEEXT) $(BUILD)/paddle-test$(EXEEXT) $(BUILD)/fail2play$(EXEEXT)
+# Host-only fixture, called by the ANSI parser test below.
+$(BUILD)/tarpit-render-fixture$(EXEEXT): tests/tarpit_render_fixture.c $(SOURCES) $(HEADERS) $(BUILD)/counter-levels.h | $(BUILD)
+	$(CC) $(CPPFLAGS) $(CFLAGS) $(WARN) $(LDFLAGS) tests/tarpit_render_fixture.c $(filter-out src/main.c,$(SOURCES)) -o "$@"
+
+test: $(BUILD)/tarpit-render-fixture$(EXEEXT) $(BUILD)/tarpit-test$(EXEEXT) $(BUILD)/crossing-test$(EXEEXT) $(BUILD)/counter-test$(EXEEXT) $(BUILD)/paddle-test$(EXEEXT) $(BUILD)/fail2play$(EXEEXT)
 	"$(BUILD)/paddle-test$(EXEEXT)"
 	"$(BUILD)/counter-test$(EXEEXT)" "$(CATALOG)/levels.solutions"
 	"$(BUILD)/crossing-test$(EXEEXT)"
 	"$(BUILD)/tarpit-test$(EXEEXT)"
+	$(PYTHON) tests/tarpit_render_test.py "$(BUILD)/tarpit-render-fixture$(EXEEXT)"
 	test "$$("$(BUILD)/fail2play$(EXEEXT)" --today)" = packet-paddle
 	printf q | "$(BUILD)/fail2play$(EXEEXT)" --game packet-paddle > "$(BUILD)/quit.log"
 	grep -q 'ACCESS DENIED - SESSION CLOSED' "$(BUILD)/quit.log"
@@ -50,7 +55,7 @@ test: $(BUILD)/tarpit-test$(EXEEXT) $(BUILD)/crossing-test$(EXEEXT) $(BUILD)/cou
 	! SSH_CONNECTION=local "$(BUILD)/fail2play$(EXEEXT)" --game packet-paddle >/dev/null 2>&1
 
 clean:
-	rm -f "$(BUILD)/fail2play$(EXEEXT)" "$(BUILD)/paddle-test$(EXEEXT)" "$(BUILD)/quit.log" "$(BUILD)/counter-test$(EXEEXT)" "$(BUILD)/counter-levels.h" "$(BUILD)/crossing-test$(EXEEXT)" "$(BUILD)/tarpit-test$(EXEEXT)"
+	rm -f "$(BUILD)/fail2play$(EXEEXT)" "$(BUILD)/paddle-test$(EXEEXT)" "$(BUILD)/quit.log" "$(BUILD)/counter-test$(EXEEXT)" "$(BUILD)/counter-levels.h" "$(BUILD)/crossing-test$(EXEEXT)" "$(BUILD)/tarpit-test$(EXEEXT)" "$(BUILD)/tarpit-render-fixture$(EXEEXT)"
 
 # Run on the Linux development host; neither guest needs Rust.
 .PHONY: parity

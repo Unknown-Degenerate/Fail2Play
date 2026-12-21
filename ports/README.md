@@ -14,8 +14,9 @@ does not provide a deployable alternative-OS SSH honeypot.
 | LiberNT amd64 | Development paused; guest boots with network disabled per owner | Revisit networking BSOD and game runtime after ReactOS and SerenityOS pass |
 | SerenityOS x86_64 | Packet Paddle confirmed by owner; shared C11 Counter, Crossing and Block Tarpit candidates; GNU SDK staging | New guest builds and other game execution; remaining games; SQLite and multiplayer; native engine adapters; SSH and isolation |
 
-The C engine translates the existing game models, not new game designs. No C++ is necessary for this milestone. Its terminal renderer
-uses ASCII where the Rust console uses UTF-8 glyphs. Its local runner refuses
+The C engine translates the existing game models, not new game designs. No C++ is necessary for this milestone. The terminal renderers avoid unsupported
+UTF-8 glyphs. Block Tarpit uses solid colored cells with an ASCII fallback.
+The local runner refuses
 SSH_CONNECTION and does not save scores or matchmake. Paddle, Counter and
 Crossing retain their 30-minute local session limit; Block Tarpit has no
 fixed session deadline. Do not use this runner as a remote transport.
@@ -251,14 +252,14 @@ session-local defensive opponents: five escalating tiers and the sixth-tier
 Divine Smite (three-ply search using current piece, visible preview, and all
 seven possible unknown third pieces, with the same beam limits). The local
 wave schedule uses the existing exceptional-pace detector, introduction,
-cooldown and timeout. Its ASCII renderer avoids incompatible console
-glyphs, with a side-by-side opponent well when a wave starts.
+cooldown and timeout. The renderer includes a side-by-side opponent well
+when a wave starts.
 
 Only local gameplay is enabled. Real-player matchmaking, persistent scoring,
 external engine adapters and SSH confinement remain unimplemented in C. The
 C executable does not include the Rust operator-only bot-duel and lab
-interfaces. The owner confirmed Packet Paddle ran in both guests; no new
-Block Tarpit guest run is claimed.
+interfaces. The owner confirmed Packet Paddle ran in both guests and
+reported Block Tarpit working as a proof of concept.
 
 Validation:
 - Model parity: 13,661 matching Rust/C states, including seeded manual
@@ -273,3 +274,18 @@ Validation:
 - ReactOS PE32 LLVM-MinGW MSVCRT build linked; imports remain only
   KERNEL32.dll and msvcrt.dll. QEMU and the native Serenity SDK were not
   available here to rerun guest tests.
+
+## Fourth checkpoint: colored Block Tarpit
+
+The seven existing four-cell tetrominoes retain their canonical geometry,
+rotations and gameplay. Active and settled pieces, the next-piece preview
+and the opponent's well are drawn with solid two-character colored cells.
+The I/J/L/O/S/T/Z palette follows the Rust renderer on ANSI terminals.
+ReactOS uses native Win32 console attributes; the limited classic palette
+approximates orange with dark yellow. Garbage is gray. A non-interactive
+terminal, `NO_COLOR`, or `TERM=dumb` selects the plain-text renderer.
+
+Host renderer tests check all seven shapes, colors, the opponent well,
+garbage, uncolored borders and the plain-text fallback. Host model, PTY
+and UBSan tests and the ReactOS PE32 cross-build pass. The new color
+renderer has not yet been verified in either guest.

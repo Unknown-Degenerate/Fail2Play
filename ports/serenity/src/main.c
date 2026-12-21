@@ -27,8 +27,14 @@
 #include <unistd.h>
 #endif
 
+/* Palette entry zero restores the user's ordinary console attributes.
+   Entries 1..7 match I,J,L,O,S,T,Z, 8 is garbage, 9 a defensive notice. */
+enum { TARPIT_NOTICE = BT_GARBAGE + 1 };
+static unsigned active_color;
 #ifdef _WIN32
 static HANDLE input, output;
+static WORD saved_attributes;
+static int attributes_saved;
 static DWORD saved_mode;
 static int raw;
 static volatile LONG stopping;
@@ -37,14 +43,48 @@ static BOOL WINAPI stop(DWORD event) {
     InterlockedExchange(&stopping, 1);
     return TRUE;
 }
+static int tarpit_color(unsigned kind) {
+    // The classic NT console has 16 colours; dark yellow is the orange approximation.
+    static const WORD palette[BT_KINDS+1] = {
+        BACKGROUND_GREEN|BACKGROUND_BLUE|BACKGROUND_INTENSITY, // I cyan
+        BACKGROUND_BLUE|BACKGROUND_INTENSITY,                  // J blue
+        BACKGROUND_RED|BACKGROUND_GREEN,                     // L orange
+        BACKGROUND_RED|BACKGROUND_GREEN|BACKGROUND_INTENSITY,// O yellow
+        BACKGROUND_GREEN|BACKGROUND_INTENSITY,               // S green
+        BACKGROUND_RED|BACKGROUND_BLUE|BACKGROUND_INTENSITY,  // T purple
+        BACKGROUND_RED|BACKGROUND_INTENSITY,                  // Z red
+        BACKGROUND_RED|BACKGROUND_GREEN|BACKGROUND_BLUE       // garbage gray
+    };
+    if (kind == active_color) return 0;
+    WORD attr = saved_attributes;
+    if (kind > 0 && kind <= BT_GARBAGE)
+        attr = (WORD)((saved_attributes & 0x000f) | palette[kind-1]);
+    else if (kind == TARPIT_NOTICE)
+        attr = (WORD)((saved_attributes & 0x00f0) | FOREGROUND_RED | FOREGROUND_INTENSITY);
+    // stdout may buffer even on the console. Commit characters in the old
+    // attributes before changing them; only distinct colours incur a call.
+    if (fflush(stdout) == EOF || !SetConsoleTextAttribute(output, attr)) return -1;
+    active_color=kind;
+    return 0;
+}
 static void restore(void) {
+    if (attributes_saved) {
+        (void)fflush(stdout);
+        (void)SetConsoleTextAttribute(output, saved_attributes);
+        active_color=0;
+        attributes_saved=0;
+    }
     if (raw) { (void)SetConsoleMode(input, saved_mode); raw = 0; }
 }
 static int terminal_enter(void) {
     input = GetStdHandle(STD_INPUT_HANDLE);
     output = GetStdHandle(STD_OUTPUT_HANDLE);
     DWORD mode;
-    if (!GetConsoleMode(input, &saved_mode) || !GetConsoleMode(output, &mode)) return -1;
+    CONSOLE_SCREEN_BUFFER_INFO info;
+    if (!GetConsoleMode(input, &saved_mode) || !GetConsoleMode(output, &mode) ||
+        !GetConsoleScreenBufferInfo(output, &info)) return -1;
+    saved_attributes=info.wAttributes;
+    attributes_saved=1;
     if (atexit(restore) != 0 || !SetConsoleCtrlHandler(stop, TRUE)) return -1;
     mode = (saved_mode | ENABLE_EXTENDED_FLAGS) &
         ~(ENABLE_LINE_INPUT | ENABLE_ECHO_INPUT | ENABLE_PROCESSED_INPUT | ENABLE_QUICK_EDIT_MODE);
@@ -84,7 +124,21 @@ static struct termios saved;
 static int raw;
 static volatile sig_atomic_t stopping;
 static void stop(int sig) { (void)sig; stopping = 1; }
+static int tarpit_color(unsigned kind) {
+    // Match the original Rust renderer's xterm palette using background
+    // spaces, which avoids relying on Unicode block glyphs or fonts.
+    static const unsigned palette[BT_KINDS+1]={45,69,215,222,77,141,203,245};
+    if (kind==active_color) return 0;
+    int result;
+    if (!kind) result=fputs("\033[0m",stdout);
+    else if (kind==TARPIT_NOTICE) result=fputs("\033[1;91m",stdout);
+    else result=printf("\033[48;5;%um",palette[kind-1]);
+    if (result<0)return -1;
+    active_color=kind;
+    return 0;
+}
 static void restore(void) {
+    if(active_color){(void)tarpit_color(0);(void)fflush(stdout);}
     if (raw) { (void)tcsetattr(STDIN_FILENO, TCSANOW, &saved); raw = 0; }
 }
 static int terminal_enter(void) {
@@ -413,20 +467,49 @@ static int run_crossing(int interactive) {
     return finish(g.score, g.phase == CROSS_WON);
 }
 
-static void tarpit_cell(unsigned kind, int falling) {
-    char c = !kind ? ' ' : kind == BT_GARBAGE ? '#' : falling ? '@' : bt_names[kind-1];
-    putchar(c); putchar(c);
+static int tarpit_has_color(int interactive) {
+    if(!interactive || getenv("NO_COLOR"))return 0;
+#ifndef _WIN32
+    const char *term=getenv("TERM");
+    if(term && strcmp(term,"dumb")==0)return 0;
+#endif
+    return 1;
 }
-static void tarpit_well(const struct bt_game *g,unsigned y) {
+static int tarpit_cell(unsigned kind, int falling,int color) {
+    if(color){
+        if(tarpit_color(kind)<0)return -1;
+        // Adjacent two-column tiles are visually solid on both consoles.
+        return fputs("  ",stdout)==EOF?-1:0;
+    }
+    char c = !kind ? ' ' : kind == BT_GARBAGE ? '#' : falling ? '@' : bt_names[kind-1];
+    if(putchar(c)==EOF||putchar(c)==EOF)return -1;
+    return 0;
+}
+static int tarpit_well(const struct bt_game *g,unsigned y,int color) {
     putchar('|');
     for(unsigned x=0;x<BT_WIDTH;++x) {
         int falling;
         unsigned kind=bt_cell_at(g,x,y,&falling);
-        tarpit_cell(kind,falling);
+        if(tarpit_cell(kind,falling,color)<0)return -1;
     }
+    if(color&&tarpit_color(0)<0)return -1;
     putchar('|');
+    return 0;
+}
+static int tarpit_preview(unsigned kind,unsigned y,int color){
+    fputs("        ",stdout);
+    for(unsigned x=0;x<4;++x){
+        unsigned present=0;
+        for(unsigned i=0;i<4;++i)
+            if(bt_shapes[kind][i].x==(int)x&&bt_shapes[kind][i].y==(int)y)present=kind+1;
+        if(tarpit_cell(present,0,color)<0)return -1;
+    }
+    if(color&&tarpit_color(0)<0)return -1;
+    fputs("         ",stdout);
+    return 0;
 }
 static int draw_tarpit(const struct bt_game *g,const struct bt_defense *d,uint64_t now,int interactive) {
+    int color=tarpit_has_color(interactive);
     if(interactive && screen_clear()<0)return -1;
     puts("ACCESS VERIFICATION");
     printf("2000 rows for release | ELAPSED %5" PRIu64 "s",now/1000);
@@ -445,27 +528,29 @@ static int draw_tarpit(const struct bt_game *g,const struct bt_defense *d,uint64
             const char *notice="";
             if(y==7&&(phase==0||phase==2))notice=d->tier==6?"Defensive measures insufficient":"bot play detected";
             if(y==8&&(phase==1||phase==2))notice=d->tier==6?"Enacting Divine Smite":"enacting defensive measures";
-            printf("%*s%s\n",(int)((77-strlen(notice))/2),"",notice);
+            if(color&&*notice&&tarpit_color(TARPIT_NOTICE)<0)return -1;
+            printf("%*s%s",(int)((77-strlen(notice))/2),"",notice);
+            if(color&&tarpit_color(0)<0)return -1;
+            putchar('\n');
             continue;
         }
-        tarpit_well(g,BT_VANISH+y);
+        if(tarpit_well(g,BT_VANISH+y,color)<0)return -1;
         fputs("   |",stdout);
         char status[64]="";
         if(y==0)snprintf(status,sizeof status," NEXT PIECE: %c",bt_names[g->next_kind]);
         else if(y<=4) {
-            unsigned col=8;
-            memset(status,' ',25);status[25]='\0';
-            for(unsigned i=0;i<4;++i)if(bt_shapes[g->next_kind][i].y==(int)y-1) {
-                unsigned at=col+2U*(unsigned)bt_shapes[g->next_kind][i].x;
-                status[at]=status[at+1]=bt_names[g->next_kind];
-            }
+            if(tarpit_preview(g->next_kind,y-1,color)<0)return -1;
         } else if(y==5)snprintf(status,sizeof status,"-------------------------");
         else if(y==6)snprintf(status,sizeof status," SCORE: %" PRIu64,bt_score(g));
         else if(y==7)snprintf(status,sizeof status," ROWS: %04" PRIu64 "/2000",g->rows);
         else if(y==8)snprintf(status,sizeof status," PIECES DRAWN");
         else snprintf(status,sizeof status," %c  %12" PRIu64,bt_names[y-9],g->drawn[y-9]);
-        printf("%-25.25s|",status);
-        if(duel){fputs("   ",stdout);tarpit_well(&d->opponent,BT_VANISH+y);}
+        if(y<1||y>4)printf("%-25.25s",status);
+        putchar('|');
+        if(duel){
+            fputs("   ",stdout);
+            if(tarpit_well(&d->opponent,BT_VANISH+y,color)<0)return -1;
+        }
         putchar('\n');
     }
     fputs("+--------------------+   +-------------------------+",stdout);
