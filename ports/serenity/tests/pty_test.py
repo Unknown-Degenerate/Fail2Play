@@ -7,37 +7,49 @@ import sys
 import termios
 import time
 
-master, slave = pty.openpty()
-original = termios.tcgetattr(slave)
-proc = subprocess.Popen([sys.argv[1], "--game", "packet-paddle"],
-                        stdin=slave, stdout=slave, stderr=slave)
-data = bytearray()
 
-def expect(needle):
-    deadline = time.monotonic() + 5
-    while needle not in data:
-        remaining = deadline - time.monotonic()
-        if remaining <= 0:
-            raise AssertionError(f"missing {needle!r}")
-        if select.select([master], [], [], remaining)[0]:
-            chunk = os.read(master, 8192)
-            if not chunk:
-                raise AssertionError("premature EOF")
-            data.extend(chunk)
+def verify(game, steps):
+    master, slave = pty.openpty()
+    original = termios.tcgetattr(slave)
+    proc = subprocess.Popen([sys.argv[1], "--game", game],
+                            stdin=slave, stdout=slave, stderr=slave)
+    data = bytearray()
 
-try:
-    expect(b"PADDLE ROW 8")
-    assert not termios.tcgetattr(slave)[3] & termios.ICANON
-    os.write(master, b"w")  # no newline
-    expect(b"PADDLE ROW 6")
-    os.write(master, b"q")  # no newline
-    expect(b"ACCESS DENIED - SESSION CLOSED")
-    assert proc.wait(timeout=5) == 0
-    assert termios.tcgetattr(slave) == original
-    print("PTY smoke: immediate movement, quit and restoration passed")
-finally:
-    if proc.poll() is None:
-        proc.kill()
-        proc.wait()
-    os.close(master)
-    os.close(slave)
+    def expect(needle):
+        deadline = time.monotonic() + 5
+        while needle not in data:
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                raise AssertionError(f"{game}: missing {needle!r}")
+            if select.select([master], [], [], remaining)[0]:
+                chunk = os.read(master, 8192)
+                if not chunk:
+                    raise AssertionError("premature EOF")
+                data.extend(chunk)
+        data.clear()
+
+    try:
+        for key, needle in steps:
+            if key:
+                os.write(master, key)  # no newline
+            expect(needle)
+            assert not termios.tcgetattr(slave)[3] & termios.ICANON
+        os.write(master, b"q")
+        expect(b"ACCESS DENIED - SESSION CLOSED")
+        assert proc.wait(timeout=5) == 0
+        assert termios.tcgetattr(slave) == original
+        print(f"{game}: immediate movement, quit and restoration passed")
+    finally:
+        if proc.poll() is None:
+            proc.kill()
+            proc.wait()
+        os.close(master)
+        os.close(slave)
+
+
+verify("packet-paddle", [(None, b"PADDLE ROW 8"), (b"w", b"PADDLE ROW 6"),
+                        (b"\x1b[B", b"PADDLE ROW 8")])
+verify("the-counter", [(None, b"MOVES 0"), (b"d", b"MOVES 1"),
+                       (b"\x1b[D", b"MOVES 2"), (b"r", b"Room reset.")])
+verify("packet-crossing", [(None, b"ROW 15 | COL 17"), (b"d", b"ROW 15 | COL 18"),
+                           (b"\x1b[D", b"ROW 15 | COL 17")])

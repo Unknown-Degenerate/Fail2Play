@@ -7,11 +7,14 @@
 #define _POSIX_C_SOURCE 200809L
 #endif
 #include "paddle.h"
+#include "counter.h"
+#include "crossing.h"
 #include <errno.h>
 #include <inttypes.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <time.h>
 #ifdef _WIN32
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
@@ -19,7 +22,6 @@
 #include <poll.h>
 #include <signal.h>
 #include <termios.h>
-#include <time.h>
 #include <unistd.h>
 #endif
 
@@ -105,7 +107,7 @@ static int is_interactive(void) { return isatty(STDOUT_FILENO); }
 static int should_stop(void) { return stopping != 0; }
 static int screen_clear(void) { return fputs("\033[2J\033[H", stdout) == EOF ? -1 : 0; }
 #endif
-static int draw(const struct paddle_game *g, int interactive) {
+static int draw_paddle(const struct paddle_game *g, int interactive) {
     if (interactive && screen_clear() < 0) return -1;
     printf("PACKET PADDLE\nSOLO | YOU LEFT | AI RIGHT\n"
            "LEFT %u : %u RIGHT | FIRST TO %d | SCORE %" PRIu64 "\n"
@@ -130,26 +132,57 @@ static int draw(const struct paddle_game *g, int interactive) {
     puts("+------------------------------------+\nW/S  K/J  8/2  UP/DOWN  MOVE | Q QUIT");
     return fflush(stdout) == EOF || ferror(stdout) ? -1 : 0;
 }
-// Like the Rust parser: at most one movement per tick, escape state survives ticks.
-static int key(unsigned char byte, unsigned *escaped, int *direction) {
+enum game_id { GAME_PADDLE, GAME_COUNTER, GAME_CROSSING };
+static const char *const game_names[] = {"packet-paddle", "the-counter", "packet-crossing"};
+struct keys { unsigned escape, parameters; };
+
+static int key(unsigned char byte, struct keys *keys, enum move *move) {
     if (byte == 'q' || byte == 'Q' || byte == 3) return 1;
-    if (byte == 27) { *escaped = 1; return 0; }
-    if (*escaped == 1 && (byte == '[' || byte == 'O')) { *escaped = 2; return 0; }
-    if (*escaped == 2) {
-        *escaped = 0;
-        if (byte == 'A') *direction = -1;
-        else if (byte == 'B') *direction = 1;
+    if (byte == 27) { keys->escape = 1; keys->parameters = 0; return 0; }
+    if (keys->escape == 1) {
+        keys->escape = byte == '[' ? 2U : byte == 'O' ? 3U : 0U;
+        if (keys->escape) return 0;
+    } else if (keys->escape >= 2) {
+        if (keys->escape == 2 && byte >= '0' && byte <= '?') {
+            if (++keys->parameters >= 8) keys->escape = 0;
+            return 0;
+        }
+        int ss3 = keys->escape == 3;
+        keys->escape = 0;
+        switch (byte) {
+            case 'A': *move = MOVE_UP; break;
+            case 'B': *move = MOVE_DOWN; break;
+            case 'C': *move = MOVE_RIGHT; break;
+            case 'D': *move = MOVE_LEFT; break;
+            case 'x': if (ss3) *move = MOVE_UP; break;
+            case 'r': if (ss3) *move = MOVE_DOWN; break;
+            case 't': if (ss3) *move = MOVE_LEFT; break;
+            case 'v': if (ss3) *move = MOVE_RIGHT; break;
+        }
         return 0;
     }
-    *escaped = 0;
     switch (byte) {
-        case 'w': case 'W': case 'k': case 'K': case '8': *direction = -1; break;
-        case 's': case 'S': case 'j': case 'J': case '2': *direction = 1; break;
+        case 'w': case 'W': case 'k': case 'K': case '8': *move = MOVE_UP; break;
+        case 's': case 'S': case 'j': case 'J': case '2': *move = MOVE_DOWN; break;
+        case 'a': case 'A': case 'h': case 'H': case '4': *move = MOVE_LEFT; break;
+        case 'd': case 'D': case 'l': case 'L': case '6': *move = MOVE_RIGHT; break;
+        case ' ': case '.': case '5': *move = MOVE_WAIT; break;
+        case 'r': case 'R': *move = MOVE_RESET; break;
     }
     return 0;
 }
+// Timed games keep the last valid move per tick. Counter keeps each action
+// in order instead of losing queued puzzle moves during a timed frame.
+static int accept(enum game_id game, enum move candidate, enum move *move) {
+    if (candidate == MOVE_NONE) return 0;
+    if (game == GAME_PADDLE && candidate != MOVE_UP && candidate != MOVE_DOWN) return 0;
+    if (game == GAME_CROSSING && candidate == MOVE_RESET) return 0;
+    if (game == GAME_COUNTER && candidate == MOVE_WAIT) return 0;
+    *move = candidate;
+    return game == GAME_COUNTER;
+}
 #ifdef _WIN32
-static int collect(int64_t deadline, unsigned *escaped, int *direction) {
+static int collect(int64_t deadline, struct keys *keys, enum game_id game, enum move *move) {
     unsigned count = 0;
     while (!should_stop()) {
         int64_t now = milliseconds();
@@ -165,17 +198,21 @@ static int collect(int64_t deadline, unsigned *escaped, int *direction) {
         ++count;
         if (record.EventType != KEY_EVENT || !record.Event.KeyEvent.bKeyDown) continue;
         KEY_EVENT_RECORD event = record.Event.KeyEvent;
-        if (event.wVirtualKeyCode == VK_UP) *direction = -1;
-        else if (event.wVirtualKeyCode == VK_DOWN) *direction = 1;
+        enum move candidate = MOVE_NONE;
+        if (event.wVirtualKeyCode == VK_UP) candidate = MOVE_UP;
+        else if (event.wVirtualKeyCode == VK_DOWN) candidate = MOVE_DOWN;
+        else if (event.wVirtualKeyCode == VK_LEFT) candidate = MOVE_LEFT;
+        else if (event.wVirtualKeyCode == VK_RIGHT) candidate = MOVE_RIGHT;
         else if (event.wVirtualKeyCode == 'C' &&
                  (event.dwControlKeyState & (LEFT_CTRL_PRESSED|RIGHT_CTRL_PRESSED))) return 1;
         else if (event.uChar.UnicodeChar > 0 && event.uChar.UnicodeChar <= 127 &&
-                 key((unsigned char)event.uChar.UnicodeChar, escaped, direction)) return 1;
+                 key((unsigned char)event.uChar.UnicodeChar, keys, &candidate)) return 1;
+        if (accept(game, candidate, move)) return 0;
     }
     return 1;
 }
 #else
-static int collect(int64_t deadline, unsigned *escaped, int *direction) {
+static int collect(int64_t deadline, struct keys *keys, enum game_id game, enum move *move) {
     unsigned count = 0;
     while (!should_stop()) {
         int64_t now = milliseconds();
@@ -196,41 +233,33 @@ static int collect(int64_t deadline, unsigned *escaped, int *direction) {
         if (amount < 0 && errno == EINTR) continue;
         if (amount <= 0) return amount == 0 ? 1 : -1;
         ++count;
-        if (key(byte, escaped, direction)) return 1;
+        enum move candidate = MOVE_NONE;
+        if (key(byte, keys, &candidate)) return 1;
+        if (accept(game, candidate, move)) return 0;
     }
     return 1;
 }
 #endif
-int main(int argc, char **argv) {
-    if (getenv("SSH_CONNECTION")) {
-        fputs("C port is local-only until confinement and transport are verified.\n", stderr);
-        return 1;
-    }
-    if (argc == 2 && !strcmp(argv[1], "--today")) { puts("packet-paddle"); return 0; }
-    if (argc != 1 && !(argc == 3 && !strcmp(argv[1], "--game") && !strcmp(argv[2], "packet-paddle"))) {
-        fputs("usage: fail2play [--today | --game packet-paddle]\n", stderr);
-        return 2;
-    }
-    if (terminal_enter() < 0) { fputs("Cannot enable immediate terminal input.\n", stderr); return 1; }
-#ifndef _WIN32
-    struct sigaction sa = { .sa_handler = stop };
-    sigemptyset(&sa.sa_mask);
-    if (sigaction(SIGTERM, &sa, NULL) != 0 || sigaction(SIGINT, &sa, NULL) != 0 ||
-        sigaction(SIGHUP, &sa, NULL) != 0) { perror("sigaction"); return 1; }
-#endif
+static int finish(uint64_t score, int complete) {
+    restore();
+    printf("%s - SESSION CLOSED | Score %" PRIu64 "\n",
+           complete ? "CHALLENGE COMPLETE" : "ACCESS DENIED", score);
+    return fflush(stdout) == EOF ? 1 : 0;
+}
+
+static int run_paddle(int interactive) {
     struct paddle_game g;
     paddle_init(&g);
     uint64_t score = 0;
     int64_t opened = milliseconds(), restart = 0;
-    unsigned escaped = 0;
-    int interactive = is_interactive();
-    if (opened < 0 || draw(&g, interactive) < 0) return 1;
+    struct keys keys = {0,0};
+    if (opened < 0 || draw_paddle(&g, interactive) < 0) return 1;
     while (!should_stop()) {
         int64_t now = milliseconds();
         if (now < 0) return 1;
         if (now - opened >= 30*60*1000) break;
-        int direction = 0;
-        int status = collect(now+100, &escaped, &direction);
+        enum move move = MOVE_NONE;
+        int status = collect(now+100, &keys, GAME_PADDLE, &move);
         if (status < 0) return 1;
         if (status > 0) break;
         if (restart) {
@@ -240,7 +269,7 @@ int main(int argc, char **argv) {
             paddle_init(&g);
             restart = 0;
         } else {
-            paddle_move(&g, LEFT, direction);
+            paddle_move(&g, LEFT, move == MOVE_UP ? -1 : move == MOVE_DOWN ? 1 : 0);
             paddle_ai(&g);
             paddle_tick(&g);
             uint64_t current = paddle_score(&g, LEFT);
@@ -251,9 +280,165 @@ int main(int argc, char **argv) {
                 restart = now+1000;
             }
         }
-        if (draw(&g, interactive) < 0) return 1;
+        if (draw_paddle(&g, interactive) < 0) return 1;
     }
-    restore();
-    printf("ACCESS DENIED - SESSION CLOSED | Score %" PRIu64 "\n", score);
-    return fflush(stdout) == EOF ? 1 : 0;
+    return finish(score, 0);
+}
+static int draw_counter(const struct counter_game *g, unsigned step, uint64_t moves,
+                        uint64_t score, const char *message, int interactive) {
+    if (interactive && screen_clear() < 0) return -1;
+    printf("THE COUNTER | SOLO | LEVEL %u/%d | SIZE %ux%u\n", step+1, COUNTER_LEVELS, g->width, g->height);
+    printf("CRATES ON TARGETS %u/%u | MOVES %" PRIu64 " | SCORE %" PRIu64 "\n",
+           counter_covered(g), g->crates, moves, score);
+    for (unsigned y = 0; y < g->height; ++y) {
+        for (unsigned x = 0; x < g->width; ++x) putchar(counter_glyph(g, y*g->width+x));
+        putchar('\n');
+    }
+    puts("@ YOU  $ CRATE  o TARGET  * CRATE ON TARGET");
+    puts("WASD/HJKL/ARROWS MOVE & PUSH | R RESET | Q QUIT");
+    puts(message);
+    return fflush(stdout) == EOF || ferror(stdout) ? -1 : 0;
+}
+static int delay_ms(unsigned ms) {
+#ifdef _WIN32
+    Sleep(ms);
+    return 0;
+#else
+    return poll(NULL, 0, (int)ms) < 0 && errno != EINTR ? -1 : 0;
+#endif
+}
+static int run_counter(int interactive) {
+    struct counter_game g;
+    unsigned order[COUNTER_LEVELS], step = 0, best = 0;
+    uint64_t moves = 0, previous = 0;
+    struct keys keys = {0,0};
+    counter_order(order);
+    if (counter_load(&g, order[step]) < 0) return 1;
+    int64_t opened = milliseconds();
+    if (opened < 0 || draw_counter(&g, step, moves, 0, "Push every crate onto a target.", interactive) < 0) return 1;
+    while (!should_stop()) {
+        int64_t now = milliseconds();
+        if (now < 0) return 1;
+        if (now-opened >= 30*60*1000) break;
+        enum move move = MOVE_NONE;
+        int status = collect(now+100, &keys, GAME_COUNTER, &move);
+        if (status < 0) return 1;
+        if (status > 0) break;
+        if (move == MOVE_NONE) continue;
+        const char *message = "Blocked.";
+        if (move == MOVE_RESET) {
+            if (counter_load(&g, order[step]) < 0) return 1;
+            message = "Room reset.";
+        } else {
+            int result = counter_move(&g, move);
+            if (result) { ++moves; message = result == 2 ? "Crate moved." : "Moved."; }
+            if (result == 2 && counter_covered(&g) > best) best = counter_covered(&g);
+        }
+        if (counter_covered(&g) == g.crates) {
+            previous += best;
+            best = 0;
+            if (step+1 == COUNTER_LEVELS) {
+                if (draw_counter(&g, step, moves, previous, "Campaign complete.", interactive) < 0) return 1;
+                return finish(previous, 1);
+            }
+            ++step;
+            if (counter_load(&g, order[step]) < 0) return 1;
+            message = "Level complete - next level loaded.";
+        }
+        if (draw_counter(&g, step, moves, previous+best, message, interactive) < 0 ||
+            delay_ms(75) < 0) return 1;
+    }
+    return finish(previous+best, 0);
+}
+static int draw_crossing(const struct cross_game *g, const char *message, int interactive) {
+    if (interactive && screen_clear() < 0) return -1;
+    printf("PACKET CROSSING\nSTAGE %u/%d %s | LIVES %u | SCORE %" PRIu64 "\n",
+           g->stage, CROSS_STAGES, cross_title(g), g->lives, g->score);
+    printf("ROW %u | COL %u | MOVES %" PRIu64 " | DELIVERED %u\n",
+           g->y+1, g->x+1, g->moves, g->delivered);
+    puts("+---------------------------------+");
+    for (unsigned y = 0; y < CROSS_HEIGHT; ++y) {
+        putchar('|');
+        for (unsigned x = 0; x < CROSS_WIDTH; ++x)
+            putchar(x == g->x && y == g->y ? '@' : cross_glyph(g,x,y));
+        puts("|");
+    }
+    puts("+---------------------------------+");
+    puts("@ YOU G GATE = RELAY <> TRAFFIC ~ WATER [] RAFTS # WALL");
+    puts("WASD/HJKL/ARROWS/NUMPAD MOVE | SPACE WAIT | Q QUIT");
+    puts(message);
+    return fflush(stdout) == EOF || ferror(stdout) ? -1 : 0;
+}
+static int run_crossing(int interactive) {
+    struct cross_game g;
+    int64_t opened = milliseconds(), last_input = opened;
+    if (opened < 0) return 1;
+    cross_init(&g, (uint64_t)time(NULL) ^ (uint64_t)opened);
+    struct keys keys = {0,0};
+    const char *message = "Reach the gate; avoid traffic and ride rafts across water.";
+    if (draw_crossing(&g, message, interactive) < 0) return 1;
+    while (!should_stop() && g.phase == CROSS_PLAYING) {
+        int64_t now = milliseconds();
+        if (now < 0) return 1;
+        if (now-opened >= 30*60*1000) break;
+        enum move move = MOVE_NONE;
+        int status = collect(now+100, &keys, GAME_CROSSING, &move);
+        if (status < 0) return 1;
+        if (status > 0) break;
+        now = milliseconds();
+        if (now < 0) return 1;
+        if (move != MOVE_NONE) last_input = now;
+        if (now-last_input >= 300*1000 || now-opened >= 30*60*1000) break;
+        cross_step(&g, move);
+        switch (g.event) {
+            case CROSS_TRAFFIC: message = "Traffic collision! Packet lost."; break;
+            case CROSS_DROWNED: message = "Packet lost in the water. Ride a raft!"; break;
+            case CROSS_SWEPT: message = "Current swept packet off the board!"; break;
+            case CROSS_CHECKPOINT: message = "Relay checkpoint established."; break;
+            case CROSS_DELIVERY: message = "Packet delivered. Next crossing."; break;
+            default: break;
+        }
+        if (g.phase == CROSS_WON) message = "CHALLENGE COMPLETE";
+        if (g.phase == CROSS_LOST) message = "NO LIVES LEFT";
+        if (draw_crossing(&g, message, interactive) < 0) return 1;
+    }
+    return finish(g.score, g.phase == CROSS_WON);
+}
+
+int main(int argc, char **argv) {
+    if (getenv("SSH_CONNECTION")) {
+        fputs("C port is local-only until confinement and transport are verified.\n", stderr);
+        return 1;
+    }
+    enum game_id game = GAME_PADDLE;
+    if (argc == 2 && !strcmp(argv[1], "--today")) { puts(game_names[game]); return 0; }
+    if (argc == 2 && !strcmp(argv[1], "--list")) {
+        for (unsigned i = 0; i < sizeof game_names/sizeof game_names[0]; ++i) puts(game_names[i]);
+        return 0;
+    }
+    if (argc == 3 && !strcmp(argv[1], "--game")) {
+        unsigned i;
+        for (i = 0; i < sizeof game_names/sizeof game_names[0]; ++i)
+            if (!strcmp(argv[2], game_names[i])) break;
+        if (i == sizeof game_names/sizeof game_names[0]) {
+            fputs("Unknown game; use --list.\n", stderr); return 2;
+        }
+        game = (enum game_id)i;
+    } else if (argc != 1) {
+        fputs("usage: fail2play [--today | --list | --game NAME]\n", stderr);
+        return 2;
+    }
+    if (terminal_enter() < 0) { fputs("Cannot enable immediate terminal input.\n", stderr); return 1; }
+#ifndef _WIN32
+    struct sigaction sa = { .sa_handler = stop };
+    sigemptyset(&sa.sa_mask);
+    if (sigaction(SIGTERM, &sa, NULL) != 0 || sigaction(SIGINT, &sa, NULL) != 0 ||
+        sigaction(SIGHUP, &sa, NULL) != 0) { perror("sigaction"); return 1; }
+#endif
+    int interactive = is_interactive();
+    switch (game) {
+        case GAME_COUNTER: return run_counter(interactive);
+        case GAME_CROSSING: return run_crossing(interactive);
+        default: return run_paddle(interactive);
+    }
 }

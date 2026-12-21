@@ -3,18 +3,26 @@
 set -eu
 cd "$(dirname "$0")/.."
 flavor=${1:-gnu}
-case "$flavor" in gnu|gnullvm) ;; *) exit 2;; esac
+case "$flavor" in
+    c32-gnu|c32-gnullvm) c_only=1; flavor=${flavor#c32-};;
+    gnu|gnullvm) c_only=0;;
+    *) echo "usage: $0 [c32-gnu|c32-gnullvm|gnu|gnullvm]" >&2; exit 2;;
+esac
 vm_dir=${FAIL2PLAY_VM_DIR:-"$HOME/.local/share/fail2play-vms"}
 mkdir -p "$vm_dir"
 vm_dir=$(cd "$vm_dir" && pwd -P)
 tmp=$(mktemp -d "$vm_dir/tools.XXXXXX")
 trap 'rm -rf "$tmp"' EXIT HUP INT TERM
 mkdir "$tmp/files"
+if [ "$c_only" = 1 ]; then
+    cp "ports/serenity/build/i686-$flavor/fail2play.exe" "$tmp/files/c32.exe"
+else
 for pair in i686:32 x86_64:64; do
     arch=${pair%:*}; bits=${pair#*:}
     cp "target/$arch-pc-windows-$flavor/release/fail2play.exe" "$tmp/files/rust$bits.exe"
     cp "ports/serenity/build/$arch-$flavor/fail2play.exe" "$tmp/files/c$bits.exe"
 done
+fi
 xorriso -as mkisofs -J -R -V FAIL2PLAY_PORTS -o "$tmp/tools.iso" "$tmp/files"
 mv "$tmp/tools.iso" "$vm_dir/tools.iso"
 printf 'Created %s/tools.iso\n' "$vm_dir"

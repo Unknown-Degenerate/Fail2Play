@@ -4,6 +4,13 @@ set -eu
 cd "$(dirname "$0")/.."
 export RUSTFLAGS="${RUSTFLAGS:+$RUSTFLAGS }-C target-feature=+crt-static"
 case ${1:-gnu} in
+    c32-gnu|c32-gnullvm)
+        flavor=${1#c32-}
+        case "$flavor" in gnu) cc=i686-w64-mingw32-gcc;; gnullvm) cc=i686-w64-mingw32-clang;; esac
+        command -v "$cc" >/dev/null
+        make -C ports/serenity BUILD="build/i686-$flavor" EXEEXT=.exe CC="$cc" \
+            LDFLAGS="-static -Wl,--subsystem,console:5.02" all
+        ;;
     gnu)
         for arch in i686 x86_64; do
             command -v "$arch-w64-mingw32-gcc" >/dev/null
@@ -27,5 +34,5 @@ case ${1:-gnu} in
                 LDFLAGS="-static -Wl,--subsystem,console:5.02" all
         done
         ;;
-    *) echo "usage: $0 [gnu|gnullvm]" >&2; exit 2;;
+    *) echo "usage: $0 [c32-gnu|c32-gnullvm|gnu|gnullvm]" >&2; exit 2;;
 esac

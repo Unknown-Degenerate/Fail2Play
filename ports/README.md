@@ -10,15 +10,23 @@ does not provide a deployable alternative-OS SSH honeypot.
 | Target | Implemented | Not yet implemented or verified |
 |---|---|---|
 | Linux | Existing eleven-game implementation | No new deployment verification |
-| ReactOS i386 | Classic Win32 C Packet Paddle candidate; Rust candidate compiles | VM boot/launch, Rust NT API compatibility, other C games, native engines, SSH and isolation |
-| LiberNT amd64 | Rust NT console and eight-game carousel candidate; C Packet Paddle fallback | Guest execution, persistent/multiplayer state, native engines, SSH and isolation |
-| SerenityOS x86_64 | C11 Packet Paddle solo logic, immediate input, local runner | Serenity cross-build and execution; remaining games; SQLite and multiplayer; native engine adapters; SSH and isolation |
+| ReactOS i386 | VM boot and networking confirmed by owner; C Paddle, Counter and Crossing candidate builds | Guest execution of the C candidate; remaining games; persistence, native engines, SSH and isolation |
+| LiberNT amd64 | Development paused; guest boots with network disabled per owner | Revisit networking BSOD and game runtime after ReactOS and SerenityOS pass |
+| SerenityOS x86_64 | Shared C11 Paddle, Counter and Crossing local runner; GNU SDK build/staging script | Serenity cross-build and execution; remaining games; SQLite and multiplayer; native engine adapters; SSH and isolation |
 
-The C engine is a translation of the existing solo simulation, not a new
-game design. No C++ is necessary for this milestone. Its terminal renderer
+The C engine translates the existing game models, not new game designs. No C++ is necessary for this milestone. Its terminal renderer
 uses ASCII where the Rust console uses UTF-8 glyphs. Its local runner refuses
 SSH_CONNECTION, has a 30-minute session limit, and does not save scores or
 matchmake. Do not use this runner as a remote transport.
+
+The Counter uses the existing 474-level catalog at build time, retaining the
+campaign difficulty bands in deterministic order. Its C implementation is
+local solo: no shared room, randomized ordering within bands, reset cooldown,
+or persisted campaign. Packet Crossing preserves the x86-64 Rust simulation
+(including 64-bit seeded lane generation even on 32-bit NT). Its Rust
+benchmark planner is used on the host for comparison, not embedded in the C
+human-play executable. The C rotation is still a fixed Packet Paddle default;
+`--list` and `--game NAME` select the three candidates.
 
 The Windows build uses classic console input records for immediate input,
 and maps the built-in games' ANSI controls onto native Win32 screen, cursor,
@@ -41,15 +49,35 @@ On Linux Mint / Ubuntu:
 ```sh
 sudo apt update
 sudo apt install qemu-system-x86 qemu-system-gui qemu-utils p7zip-full unzip curl xorriso \
-    build-essential gcc-mingw-w64-i686 gcc-mingw-w64-x86-64
+    build-essential gcc-mingw-w64-i686 gcc-mingw-w64-x86-64 python3
 ```
 
 On EndeavourOS / Arch:
 
 ```sh
 sudo pacman -Syu --needed qemu-desktop qemu-system-x86 qemu-img 7zip unzip curl \
-    libisoburn base-devel mingw-w64-gcc
+    libisoburn base-devel mingw-w64-gcc python
 ```
+
+### ReactOS-only C executable
+
+For the active ReactOS milestone, use the C-only build and ISO. No new Rust
+target or 64-bit binary is necessary. Shut down the guest before replacing
+its tools ISO. These commands do not change the VM disk or your working
+network configuration:
+
+```sh
+./ports/build-nt.sh c32-gnullvm
+./ports/make-tools-iso.sh c32-gnullvm
+./ports/vm.sh reactos
+```
+
+The tested compiler is the official LLVM-MinGW MSVCRT toolchain; ensure
+`i686-w64-mingw32-clang` from that distribution is on PATH.
+Alternatively use `c32-gnu` for both scripts with GCC-MinGW installed
+(the GCC-MinGW C build was not tested in this checkpoint).
+
+### Experimental Rust builds (deferred)
 
 Use an installed Rust toolchain (the Linux baseline uses 1.85.0), and ensure
 `rustup`, `cargo` and the cross-compilers are available. Use the GNU toolchain
@@ -96,8 +124,9 @@ https://github.com/LiberNT/LiberNT/releases; the latter is a pre-installed
 image and needs no installer. The script saves hashes of downloaded artifacts
 for reproducibility; these are locally recorded, not independently published
 checksums. If an image has a boot regression, pin a different verified build
-rather than deleting the existing guest disk. Neither boot configuration has
-been exercised in this development environment.
+rather than deleting the existing guest disk. The original boot configuration has not been exercised in this development
+environment. The owner has a working ReactOS VM; preserve local CPU/NIC changes
+and do not reinstall either guest for this checkpoint.
 
 ## Local C tests and SerenityOS
 
@@ -107,39 +136,50 @@ make -C ports/serenity parity
 python3 ports/serenity/tests/pty_test.py ports/serenity/build/fail2play
 ```
 
-For SerenityOS, build the OS and cross-toolchain following
+For SerenityOS, follow the host prerequisites in the upstream build guide:
 https://github.com/SerenityOS/serenity/blob/master/Documentation/BuildInstructions.md.
-Then select the actual Serenity C cross-compiler path in your checkout:
+Use the GNU x86_64 toolchain for this first test. From Fail2Play's root,
+assuming the Serenity repository is an existing sibling named `serenity`:
 
 ```sh
-make -C ports/serenity BUILD=build/serenity CC=/absolute/path/to/serenity-cross-cc
+(cd ../serenity && MAKEJOBS=8 Meta/serenity.sh install x86_64 GNU)
+./ports/build-serenity.sh ../serenity
+(cd ../serenity && MAKEJOBS=8 Meta/serenity.sh run x86_64 GNU)
 ```
 
-Install the resulting executable into the Serenity build's Root/usr/local/bin
-using its normal image sync/build procedure. The exact compiler path and
-toolchain combination must be checked in the Serenity checkout; no Serenity
-SDK was available for this milestone.
+If the checkout does not exist yet, clone the upstream repository into that
+sibling location. The install step builds the OS and its cross-toolchain.
+The staging script checks the compiler target and sysroot, compiles the C
+games, and installs the ELF binary into the existing
+`Build/x86_64/Root/usr/local/bin` staging tree. The next image build should
+include it. No native SDK was available to execute this workflow here.
 
 ## Guest smoke tests
 
-From each guest's console, navigate to the Fail2Play tools CD. Try the C
-fallback first on ReactOS (c32.exe) and the Rust candidate first on LiberNT
-(rust64.exe). For example:
+ReactOS: from the tools CD in Command Prompt (for example `D:`):
 
 ```bat
-c32.exe --today
+c32.exe --list
 c32.exe --game packet-paddle
-rust64.exe --today
-rust64.exe --game block-tarpit
+c32.exe --game the-counter
+c32.exe --game packet-crossing
 ```
 
-Verify immediate movement with no Enter key, arrows, quit, Ctrl-C,
-terminal restoration, screen redraw, absence of loader errors, and two or
-more sequential sessions. Record the OS build, complete error message and
-serial log for every failure. On LiberNT, also run all eight built-in Rust
-games. Copy the binary into a guest-owned writable folder before testing
-features that create SQLite files. Do not store persistent databases on
-the read-only tools CD.
+SerenityOS: open Terminal after starting the newly built image:
+
+```sh
+/usr/local/bin/fail2play --list
+/usr/local/bin/fail2play --game packet-paddle
+/usr/local/bin/fail2play --game the-counter
+/usr/local/bin/fail2play --game packet-crossing
+```
+
+In each game verify immediate movement without Enter, arrows, quit, Ctrl-C,
+terminal restoration, redraw and multiple sequential sessions. Counter:
+push a crate, reset, and complete the tutorial. Crossing: check movement
+and a traffic collision, lives, and score; later stages include water.
+Record OS build, complete error message and serial log for failures.
+Do not resume LiberNT tests yet.
 
 Release gates still required:
 
@@ -176,3 +216,19 @@ Only after the gates pass should the owner push the final branch.
 - QEMU, native Serenity SDK, Docker, and an NT test VM were unavailable.
   Shell scripts have syntax checks, but the installer, guest boots and ISO
   creation have not been exercised here.
+
+## Second checkpoint verification
+
+- Linux Rust regression suite: 175 passed, 0 failed, 5 ignored.
+- C strict compile and host model tests: Packet Paddle, 474 Counter puzzles
+  (79,939 certified moves, campaign permutation), Crossing water drift,
+  drowning, swept edges, barriers and 36 stage transitions.
+- C/Rust parity: 7,739 Paddle transitions and 5,997 Crossing state rows
+  (including all board glyphs and three complete 36-stage campaigns).
+- Immediate keys, arrows, quit and terminal restoration via PTY in all
+  three games. Host model and CLI tests also passed with UBSan.
+- ReactOS PE32 C candidate linked with LLVM-MinGW MSVCRT 20261215, x86 console
+  subsystem 5.02; imports only KERNEL32.dll and msvcrt.dll.
+- No QEMU or Serenity SDK in this environment; guest execution, Serenity
+  cross-compilation, and the ISO creation step are still unverified.
+  Nothing has been pushed to GitHub.

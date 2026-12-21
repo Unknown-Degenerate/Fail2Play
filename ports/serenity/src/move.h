@@ -1,0 +1,4 @@
+#ifndef F2P_MOVE_H
+#define F2P_MOVE_H
+enum move { MOVE_NONE, MOVE_UP, MOVE_DOWN, MOVE_LEFT, MOVE_RIGHT, MOVE_WAIT, MOVE_RESET };
+#endif
