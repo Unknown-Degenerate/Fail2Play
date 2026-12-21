@@ -8,7 +8,7 @@ import termios
 import time
 
 
-def verify(game, steps):
+def verify(game, steps, ending=b"ACCESS DENIED - SESSION CLOSED"):
     master, slave = pty.openpty()
     original = termios.tcgetattr(slave)
     proc = subprocess.Popen([sys.argv[1], "--game", game],
@@ -35,7 +35,7 @@ def verify(game, steps):
             expect(needle)
             assert not termios.tcgetattr(slave)[3] & termios.ICANON
         os.write(master, b"q")
-        expect(b"ACCESS DENIED - SESSION CLOSED")
+        expect(ending)
         assert proc.wait(timeout=5) == 0
         assert termios.tcgetattr(slave) == original
         print(f"{game}: immediate movement, quit and restoration passed")
@@ -53,3 +53,6 @@ verify("the-counter", [(None, b"MOVES 0"), (b"d", b"MOVES 1"),
                        (b"\x1b[D", b"MOVES 2"), (b"r", b"Room reset.")])
 verify("packet-crossing", [(None, b"ROW 15 | COL 17"), (b"d", b"ROW 15 | COL 18"),
                            (b"\x1b[D", b"ROW 15 | COL 17")])
+
+verify("block-tarpit", [(None, b"SCORE: 0"), (b"x", b"SCORE: 5"),
+                         (b"x", b"SCORE: 10")], ending=b"Rows cleared: 0 | Pieces placed: 2")

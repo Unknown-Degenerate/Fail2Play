@@ -9,6 +9,8 @@
 #include "paddle.h"
 #include "counter.h"
 #include "crossing.h"
+#include "tarpit.h"
+#include "tarpit_defense.h"
 #include <errno.h>
 #include <inttypes.h>
 #include <stdio.h>
@@ -132,8 +134,8 @@ static int draw_paddle(const struct paddle_game *g, int interactive) {
     puts("+------------------------------------+\nW/S  K/J  8/2  UP/DOWN  MOVE | Q QUIT");
     return fflush(stdout) == EOF || ferror(stdout) ? -1 : 0;
 }
-enum game_id { GAME_PADDLE, GAME_COUNTER, GAME_CROSSING };
-static const char *const game_names[] = {"packet-paddle", "the-counter", "packet-crossing"};
+enum game_id { GAME_PADDLE, GAME_COUNTER, GAME_CROSSING, GAME_TARPIT };
+static const char *const game_names[] = {"packet-paddle", "the-counter", "packet-crossing", "block-tarpit"};
 struct keys { unsigned escape, parameters; };
 
 static int key(unsigned char byte, struct keys *keys, enum move *move) {
@@ -168,6 +170,8 @@ static int key(unsigned char byte, struct keys *keys, enum move *move) {
         case 'd': case 'D': case 'l': case 'L': case '6': *move = MOVE_RIGHT; break;
         case ' ': case '.': case '5': *move = MOVE_WAIT; break;
         case 'r': case 'R': *move = MOVE_RESET; break;
+        case 'z': case 'Z': *move = MOVE_CCW; break;
+        case 'x': case 'X': *move = MOVE_DROP; break;
     }
     return 0;
 }
@@ -176,10 +180,14 @@ static int key(unsigned char byte, struct keys *keys, enum move *move) {
 static int accept(enum game_id game, enum move candidate, enum move *move) {
     if (candidate == MOVE_NONE) return 0;
     if (game == GAME_PADDLE && candidate != MOVE_UP && candidate != MOVE_DOWN) return 0;
-    if (game == GAME_CROSSING && candidate == MOVE_RESET) return 0;
-    if (game == GAME_COUNTER && candidate == MOVE_WAIT) return 0;
+    if (game == GAME_CROSSING && (candidate == MOVE_RESET || candidate == MOVE_CCW || candidate == MOVE_DROP)) return 0;
+    if (game == GAME_COUNTER && (candidate == MOVE_WAIT || candidate == MOVE_CCW || candidate == MOVE_DROP)) return 0;
+    if (game == GAME_TARPIT) {
+        if (candidate == MOVE_RESET) return 0;
+        if (candidate == MOVE_WAIT) candidate = MOVE_DROP;
+    }
     *move = candidate;
-    return game == GAME_COUNTER;
+    return game == GAME_COUNTER || game == GAME_TARPIT;
 }
 #ifdef _WIN32
 static int collect(int64_t deadline, struct keys *keys, enum game_id game, enum move *move) {
@@ -405,6 +413,125 @@ static int run_crossing(int interactive) {
     return finish(g.score, g.phase == CROSS_WON);
 }
 
+static void tarpit_cell(unsigned kind, int falling) {
+    char c = !kind ? ' ' : kind == BT_GARBAGE ? '#' : falling ? '@' : bt_names[kind-1];
+    putchar(c); putchar(c);
+}
+static void tarpit_well(const struct bt_game *g,unsigned y) {
+    putchar('|');
+    for(unsigned x=0;x<BT_WIDTH;++x) {
+        int falling;
+        unsigned kind=bt_cell_at(g,x,y,&falling);
+        tarpit_cell(kind,falling);
+    }
+    putchar('|');
+}
+static int draw_tarpit(const struct bt_game *g,const struct bt_defense *d,uint64_t now,int interactive) {
+    if(interactive && screen_clear()<0)return -1;
+    puts("ACCESS VERIFICATION");
+    printf("2000 rows for release | ELAPSED %5" PRIu64 "s",now/1000);
+    if(g->cascade_bonus)printf(" | CASCADE +%u",g->cascade_bonus);
+    putchar('\n');
+    int duel=d->tier!=0,paused=bt_defense_paused(d,now);
+    if(duel && !paused)printf("DUEL ACTIVE // SCORE x2 | ADH-D-DoS%s\n",
+                             g->attack_received?" | INCOMING":"");
+    else if(duel)puts("DUEL INITIALIZING");
+    fputs("+--------------------+   +-------------------------+",stdout);
+    if(duel)fputs("   +--------------------+",stdout);
+    putchar('\n');
+    for(unsigned y=0;y<BT_VISIBLE;++y) {
+        if(paused&&(y==7||y==8)) {
+            unsigned phase=(unsigned)((now-d->started)/300%4);
+            const char *notice="";
+            if(y==7&&(phase==0||phase==2))notice=d->tier==6?"Defensive measures insufficient":"bot play detected";
+            if(y==8&&(phase==1||phase==2))notice=d->tier==6?"Enacting Divine Smite":"enacting defensive measures";
+            printf("%*s%s\n",(int)((77-strlen(notice))/2),"",notice);
+            continue;
+        }
+        tarpit_well(g,BT_VANISH+y);
+        fputs("   |",stdout);
+        char status[64]="";
+        if(y==0)snprintf(status,sizeof status," NEXT PIECE: %c",bt_names[g->next_kind]);
+        else if(y<=4) {
+            unsigned col=8;
+            memset(status,' ',25);status[25]='\0';
+            for(unsigned i=0;i<4;++i)if(bt_shapes[g->next_kind][i].y==(int)y-1) {
+                unsigned at=col+2U*(unsigned)bt_shapes[g->next_kind][i].x;
+                status[at]=status[at+1]=bt_names[g->next_kind];
+            }
+        } else if(y==5)snprintf(status,sizeof status,"-------------------------");
+        else if(y==6)snprintf(status,sizeof status," SCORE: %" PRIu64,bt_score(g));
+        else if(y==7)snprintf(status,sizeof status," ROWS: %04" PRIu64 "/2000",g->rows);
+        else if(y==8)snprintf(status,sizeof status," PIECES DRAWN");
+        else snprintf(status,sizeof status," %c  %12" PRIu64,bt_names[y-9],g->drawn[y-9]);
+        printf("%-25.25s|",status);
+        if(duel){fputs("   ",stdout);tarpit_well(&d->opponent,BT_VANISH+y);}
+        putchar('\n');
+    }
+    fputs("+--------------------+   +-------------------------+",stdout);
+    if(duel)fputs("   +--------------------+",stdout);
+    puts("\nA/D MOVE  W CW  Z CCW  S STEP  X DROP  Q QUIT");
+    if(duel)printf("RIVAL SCORE %" PRIu64 " | ROWS %" PRIu64 " | WAVE %u/6\n",
+                   bt_score(&d->opponent),d->opponent.rows,d->tier);
+    return fflush(stdout)==EOF||ferror(stdout)?-1:0;
+}
+static int64_t min_time(int64_t a,int64_t b){return a<b?a:b;}
+static int run_tarpit(int interactive) {
+    struct bt_game g;
+    struct bt_defense d;
+    struct keys keys={0,0};
+    int64_t opened=milliseconds();
+    if(opened<0)return 1;
+    uint64_t seed=(uint64_t)time(NULL)^(uint64_t)opened;
+    bt_init(&g,seed);bt_defense_init(&d,seed);
+    int64_t next_tick=opened+BT_TICK_MS,next_render=opened+150;
+    int dirty=0,was_paused=0;
+    if(draw_tarpit(&g,&d,0,interactive)<0)return 1;
+    // The 2000-row display is not a session cap, matching the Rust game.
+    while(!should_stop()&&!g.dead){
+        int64_t now=milliseconds();
+        if(now<0)return 1;
+        uint64_t elapsed=(uint64_t)(now-opened);
+        if(bt_defense_observe(&d,&g,elapsed)){next_tick=now+BT_TICK_MS;dirty=1;}
+        int paused=bt_defense_paused(&d,elapsed);
+        if(paused||paused!=was_paused){next_tick=now+BT_TICK_MS;dirty=1;}
+        was_paused=paused;
+        g.versus=d.tier&&!paused;
+        if(!paused&&now>=next_tick){
+            unsigned n=bt_step(&g);
+            bt_defense_attack(&d,&g,n);
+            next_tick=now+BT_TICK_MS;dirty=1;
+        }
+        if(bt_defense_step(&d,&g,elapsed))dirty=1;
+        if(dirty&&now>=next_render){
+            if(draw_tarpit(&g,&d,elapsed,interactive)<0)return 1;
+            g.attack_received=0;dirty=0;next_render=now+150;
+        }
+        if(g.dead)break;
+        int64_t wake=now+100;
+        if(!paused)wake=min_time(wake,next_tick);
+        if(d.tier&&!paused)wake=min_time(wake,opened+(int64_t)d.next);
+        if(dirty)wake=min_time(wake,next_render);
+        enum move move=MOVE_NONE;
+        int status=collect(wake,&keys,GAME_TARPIT,&move);
+        if(status<0)return 1;
+        if(status>0)break;
+        if(move!=MOVE_NONE){
+            if(!paused){
+                unsigned n=bt_action(&g,move);bt_defense_attack(&d,&g,n);dirty=1;
+            }
+            if(delay_ms(20)<0)return 1;
+        }
+    }
+    restore();
+    int64_t closed=milliseconds();
+    if(closed<0)return 1;
+    printf("\n%s\nACCESS DENIED\nHigh score: %" PRIu64 " | Rows cleared: %" PRIu64
+           " | Pieces placed: %" PRIu64 " | Elapsed: %" PRIu64 "s\n",
+           g.dead?"GAME OVER":"SESSION CLOSED",bt_score(&g),g.rows,g.placed,(uint64_t)(closed-opened)/1000);
+    return fflush(stdout)==EOF||ferror(stdout)?1:0;
+}
+
 int main(int argc, char **argv) {
     if (getenv("SSH_CONNECTION")) {
         fputs("C port is local-only until confinement and transport are verified.\n", stderr);
@@ -437,6 +564,7 @@ int main(int argc, char **argv) {
 #endif
     int interactive = is_interactive();
     switch (game) {
+        case GAME_TARPIT: return run_tarpit(interactive);
         case GAME_COUNTER: return run_counter(interactive);
         case GAME_CROSSING: return run_crossing(interactive);
         default: return run_paddle(interactive);

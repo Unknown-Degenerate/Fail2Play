@@ -10,14 +10,15 @@ does not provide a deployable alternative-OS SSH honeypot.
 | Target | Implemented | Not yet implemented or verified |
 |---|---|---|
 | Linux | Existing eleven-game implementation | No new deployment verification |
-| ReactOS i386 | VM boot and networking confirmed by owner; C Paddle, Counter and Crossing candidate builds | Guest execution of the C candidate; remaining games; persistence, native engines, SSH and isolation |
+| ReactOS i386 | VM boot, networking and Packet Paddle confirmed by owner; C Counter, Crossing and Block Tarpit candidates | Guest execution of other C games; remaining games; persistence, native engines, SSH and isolation |
 | LiberNT amd64 | Development paused; guest boots with network disabled per owner | Revisit networking BSOD and game runtime after ReactOS and SerenityOS pass |
-| SerenityOS x86_64 | Shared C11 Paddle, Counter and Crossing local runner; GNU SDK build/staging script | Serenity cross-build and execution; remaining games; SQLite and multiplayer; native engine adapters; SSH and isolation |
+| SerenityOS x86_64 | Packet Paddle confirmed by owner; shared C11 Counter, Crossing and Block Tarpit candidates; GNU SDK staging | New guest builds and other game execution; remaining games; SQLite and multiplayer; native engine adapters; SSH and isolation |
 
 The C engine translates the existing game models, not new game designs. No C++ is necessary for this milestone. Its terminal renderer
 uses ASCII where the Rust console uses UTF-8 glyphs. Its local runner refuses
-SSH_CONNECTION, has a 30-minute session limit, and does not save scores or
-matchmake. Do not use this runner as a remote transport.
+SSH_CONNECTION and does not save scores or matchmake. Paddle, Counter and
+Crossing retain their 30-minute local session limit; Block Tarpit has no
+fixed session deadline. Do not use this runner as a remote transport.
 
 The Counter uses the existing 474-level catalog at build time, retaining the
 campaign difficulty bands in deterministic order. Its C implementation is
@@ -26,9 +27,9 @@ or persisted campaign. Packet Crossing preserves the x86-64 Rust simulation
 (including 64-bit seeded lane generation even on 32-bit NT). Its Rust
 benchmark planner is used on the host for comparison, not embedded in the C
 human-play executable. The C rotation is still a fixed Packet Paddle default;
-`--list` and `--game NAME` select the three candidates.
+`--list` and `--game NAME` select the four candidates.
 
-The Windows build uses classic console input records for immediate input,
+The deferred Rust Windows build uses classic console input records for immediate input,
 and maps the built-in games' ANSI controls onto native Win32 screen, cursor,
 and color calls. Games on NT keep the existing built-in Rust models and
 SQLite code. There is an eight-game rotation on NT until safe adapters
@@ -75,7 +76,8 @@ network configuration:
 The tested compiler is the official LLVM-MinGW MSVCRT toolchain; ensure
 `i686-w64-mingw32-clang` from that distribution is on PATH.
 Alternatively use `c32-gnu` for both scripts with GCC-MinGW installed
-(the GCC-MinGW C build was not tested in this checkpoint).
+(the exact compiler for the owner's successful Packet Paddle guest run was
+not recorded).
 
 ### Experimental Rust builds (deferred)
 
@@ -163,6 +165,7 @@ c32.exe --list
 c32.exe --game packet-paddle
 c32.exe --game the-counter
 c32.exe --game packet-crossing
+c32.exe --game block-tarpit
 ```
 
 SerenityOS: open Terminal after starting the newly built image:
@@ -172,12 +175,17 @@ SerenityOS: open Terminal after starting the newly built image:
 /usr/local/bin/fail2play --game packet-paddle
 /usr/local/bin/fail2play --game the-counter
 /usr/local/bin/fail2play --game packet-crossing
+/usr/local/bin/fail2play --game block-tarpit
 ```
 
 In each game verify immediate movement without Enter, arrows, quit, Ctrl-C,
 terminal restoration, redraw and multiple sequential sessions. Counter:
 push a crate, reset, and complete the tutorial. Crossing: check movement
 and a traffic collision, lives, and score; later stages include water.
+Block Tarpit: check A/D movement, both rotations (W/Z), S step, X hard
+drop, next piece, score and exit. Arrow keys and Space are also supported.
+The labeled 2000-row milestone never ends the game. A sustained exceptional
+clear/placement rate starts defensive waves after the newcomer grace period.
 Record OS build, complete error message and serial log for failures.
 Do not resume LiberNT tests yet.
 
@@ -232,3 +240,36 @@ Only after the gates pass should the owner push the final branch.
 - No QEMU or Serenity SDK in this environment; guest execution, Serenity
   cross-compilation, and the ISO creation step are still unverified.
   Nothing has been pushed to GitHub.
+
+## Third checkpoint: Block Tarpit
+
+The native C candidate preserves the 10-column, 16-visible + 4-hidden-row
+well, the original deterministic generator, wall kicks, lock-out, bonded
+fragment cascades, multi-row bonus, duel score multiplier, every-fourth-quad
+attack cycle and exact-height cascade garbage. It also implements the
+session-local defensive opponents: five escalating tiers and the sixth-tier
+Divine Smite (three-ply search using current piece, visible preview, and all
+seven possible unknown third pieces, with the same beam limits). The local
+wave schedule uses the existing exceptional-pace detector, introduction,
+cooldown and timeout. Its ASCII renderer avoids incompatible console
+glyphs, with a side-by-side opponent well when a wave starts.
+
+Only local gameplay is enabled. Real-player matchmaking, persistent scoring,
+external engine adapters and SSH confinement remain unimplemented in C. The
+C executable does not include the Rust operator-only bot-duel and lab
+interfaces. The owner confirmed Packet Paddle ran in both guests; no new
+Block Tarpit guest run is claimed.
+
+Validation:
+- Model parity: 13,661 matching Rust/C states, including seeded manual
+  inputs, all six defensive bot placement policies, score, board/bonds,
+  attacks and cascades. The oracle is generated from the unchanged Rust
+  source at test time.
+- C tests: hidden-row lock-out, rotation, cascade scoring, 2000-row
+  continuation, garbage and all six waves with simulated clock progression.
+- All four games passed immediate-input and terminal restoration PTY tests.
+  Strict C11 and UBSan host checks passed.
+- Linux Rust regression suite: 175 passed, 5 ignored.
+- ReactOS PE32 LLVM-MinGW MSVCRT build linked; imports remain only
+  KERNEL32.dll and msvcrt.dll. QEMU and the native Serenity SDK were not
+  available here to rerun guest tests.
