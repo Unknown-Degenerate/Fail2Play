@@ -3,9 +3,10 @@ CFLAGS ?= -O2 -g
 CPPFLAGS += -Isrc -I$(BUILD)
 PYTHON ?= python3
 CATALOG = ../../src/games/the_counter
-SOURCES = src/main.c src/paddle.c src/counter.c src/crossing.c src/tarpit.c src/tarpit_defense.c
-HEADERS = src/paddle.h src/counter.h src/crossing.h src/move.h src/tarpit.h src/tarpit_defense.h
-WARN = -std=c11 -Wall -Wextra -Wpedantic -Werror
+SOURCES = src/main.c src/paddle.c src/counter.c src/crossing.c src/tarpit.c src/tarpit_defense.c src/bricks.c
+HEADERS = src/paddle.h src/counter.h src/crossing.h src/move.h src/tarpit.h src/tarpit_defense.h src/bricks.h
+LDLIBS += -lm
+WARN = -ffp-contract=off -std=c11 -Wall -Wextra -Wpedantic -Werror
 BUILD ?= build
 EXEEXT ?=
 
@@ -18,8 +19,11 @@ $(BUILD):
 $(BUILD)/counter-levels.h: $(CATALOG)/levels.txt tests/gen_levels.py | $(BUILD)
 	$(PYTHON) tests/gen_levels.py "$<" "$@"
 
-$(BUILD)/fail2play$(EXEEXT): $(SOURCES) $(HEADERS) $(BUILD)/counter-levels.h | $(BUILD)
-	$(CC) $(CPPFLAGS) $(CFLAGS) $(WARN) $(LDFLAGS) $(SOURCES) -o "$@"
+$(BUILD)/bricks-levels.h: ../../src/games/brute_force_bricks/model.rs tests/gen_bricks_levels.py | $(BUILD)
+	$(PYTHON) tests/gen_bricks_levels.py "$<" "$@"
+
+$(BUILD)/fail2play$(EXEEXT): $(SOURCES) $(HEADERS) $(BUILD)/counter-levels.h $(BUILD)/bricks-levels.h | $(BUILD)
+	$(CC) $(CPPFLAGS) $(CFLAGS) $(WARN) $(LDFLAGS) $(SOURCES) -o "$@" $(LDLIBS)
 
 $(BUILD)/counter-test$(EXEEXT): tests/counter_test.c src/counter.c src/counter.h src/move.h $(BUILD)/counter-levels.h | $(BUILD)
 	$(CC) $(CPPFLAGS) $(CFLAGS) $(WARN) $(LDFLAGS) tests/counter_test.c src/counter.c -o "$@"
@@ -34,28 +38,32 @@ $(BUILD)/tarpit-test$(EXEEXT): tests/tarpit_test.c src/tarpit.c src/tarpit_defen
 	$(CC) $(CPPFLAGS) $(CFLAGS) $(WARN) $(LDFLAGS) tests/tarpit_test.c src/tarpit.c src/tarpit_defense.c -o "$@"
 
 # Host-only fixture, called by the ANSI parser test below.
-$(BUILD)/tarpit-render-fixture$(EXEEXT): tests/tarpit_render_fixture.c $(SOURCES) $(HEADERS) $(BUILD)/counter-levels.h | $(BUILD)
-	$(CC) $(CPPFLAGS) $(CFLAGS) $(WARN) $(LDFLAGS) tests/tarpit_render_fixture.c $(filter-out src/main.c,$(SOURCES)) -o "$@"
+$(BUILD)/tarpit-render-fixture$(EXEEXT): tests/tarpit_render_fixture.c $(SOURCES) $(HEADERS) $(BUILD)/counter-levels.h $(BUILD)/bricks-levels.h | $(BUILD)
+	$(CC) $(CPPFLAGS) $(CFLAGS) $(WARN) $(LDFLAGS) tests/tarpit_render_fixture.c $(filter-out src/main.c,$(SOURCES)) -o "$@" $(LDLIBS)
 
-test: $(BUILD)/tarpit-render-fixture$(EXEEXT) $(BUILD)/tarpit-test$(EXEEXT) $(BUILD)/crossing-test$(EXEEXT) $(BUILD)/counter-test$(EXEEXT) $(BUILD)/paddle-test$(EXEEXT) $(BUILD)/fail2play$(EXEEXT)
+$(BUILD)/bricks-test$(EXEEXT): tests/bricks_test.c src/bricks.c src/bricks.h $(BUILD)/bricks-levels.h | $(BUILD)
+	$(CC) $(CPPFLAGS) $(CFLAGS) $(WARN) $(LDFLAGS) tests/bricks_test.c src/bricks.c -o "$@" $(LDLIBS)
+
+test: $(BUILD)/bricks-test$(EXEEXT) $(BUILD)/tarpit-render-fixture$(EXEEXT) $(BUILD)/tarpit-test$(EXEEXT) $(BUILD)/crossing-test$(EXEEXT) $(BUILD)/counter-test$(EXEEXT) $(BUILD)/paddle-test$(EXEEXT) $(BUILD)/fail2play$(EXEEXT)
 	"$(BUILD)/paddle-test$(EXEEXT)"
 	"$(BUILD)/counter-test$(EXEEXT)" "$(CATALOG)/levels.solutions"
 	"$(BUILD)/crossing-test$(EXEEXT)"
 	"$(BUILD)/tarpit-test$(EXEEXT)"
+	"$(BUILD)/bricks-test$(EXEEXT)"
 	$(PYTHON) tests/tarpit_render_test.py "$(BUILD)/tarpit-render-fixture$(EXEEXT)"
 	test "$$("$(BUILD)/fail2play$(EXEEXT)" --today)" = packet-paddle
 	printf q | "$(BUILD)/fail2play$(EXEEXT)" --game packet-paddle > "$(BUILD)/quit.log"
 	grep -q 'ACCESS DENIED - SESSION CLOSED' "$(BUILD)/quit.log"
-	for game in the-counter packet-crossing; do \
+	for game in the-counter packet-crossing brute-force-bricks; do \
 	    printf q | "$(BUILD)/fail2play$(EXEEXT)" --game "$$game" > "$(BUILD)/quit.log" && \
 	    grep -q 'ACCESS DENIED - SESSION CLOSED' "$(BUILD)/quit.log" || exit 1; done
 	printf q | "$(BUILD)/fail2play$(EXEEXT)" --game block-tarpit > "$(BUILD)/quit.log"
 	grep -q 'ACCESS DENIED' "$(BUILD)/quit.log"
-	test "$$("$(BUILD)/fail2play$(EXEEXT)" --list | wc -l)" -eq 4
+	test "$$("$(BUILD)/fail2play$(EXEEXT)" --list | wc -l)" -eq 5
 	! SSH_CONNECTION=local "$(BUILD)/fail2play$(EXEEXT)" --game packet-paddle >/dev/null 2>&1
 
 clean:
-	rm -f "$(BUILD)/fail2play$(EXEEXT)" "$(BUILD)/paddle-test$(EXEEXT)" "$(BUILD)/quit.log" "$(BUILD)/counter-test$(EXEEXT)" "$(BUILD)/counter-levels.h" "$(BUILD)/crossing-test$(EXEEXT)" "$(BUILD)/tarpit-test$(EXEEXT)" "$(BUILD)/tarpit-render-fixture$(EXEEXT)"
+	rm -f "$(BUILD)/bricks-levels.h" "$(BUILD)/bricks-test$(EXEEXT)" "$(BUILD)/fail2play$(EXEEXT)" "$(BUILD)/paddle-test$(EXEEXT)" "$(BUILD)/quit.log" "$(BUILD)/counter-test$(EXEEXT)" "$(BUILD)/counter-levels.h" "$(BUILD)/crossing-test$(EXEEXT)" "$(BUILD)/tarpit-test$(EXEEXT)" "$(BUILD)/tarpit-render-fixture$(EXEEXT)"
 
 # Run on the Linux development host; neither guest needs Rust.
 .PHONY: parity

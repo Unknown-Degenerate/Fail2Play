@@ -56,3 +56,9 @@ verify("packet-crossing", [(None, b"ROW 15 | COL 17"), (b"d", b"ROW 15 | COL 18"
 
 verify("block-tarpit", [(None, b"SCORE: 0"), (b"x", b"SCORE: 5"),
                          (b"x", b"SCORE: 10")], ending=b"Rows cleared: 0 | Pieces placed: 2")
+
+verify("brute-force-bricks", [(None, b"PADDLE COL 31"), (b"d", b"PADDLE COL 34"),
+                             (b" ", b"BALL ACTIVE"),
+                             (b"p", b"PAUSED: P TO RESUME"), (b"p", b"BALL ACTIVE")])
+
+verify("brute-force-bricks", [(None, b"PADDLE COL 31"), (b"\x1b[D", b"PADDLE COL 28")])

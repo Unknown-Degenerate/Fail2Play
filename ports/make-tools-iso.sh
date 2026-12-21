@@ -2,12 +2,20 @@
 # Put candidate binaries on a read-only virtual CD for guest testing.
 set -eu
 cd "$(dirname "$0")/.."
-flavor=${1:-gnu}
+flavor=${1:-c32-gnu}
 case "$flavor" in
     c32-gnu|c32-gnullvm) c_only=1; flavor=${flavor#c32-};;
     gnu|gnullvm) c_only=0;;
     *) echo "usage: $0 [c32-gnu|c32-gnullvm|gnu|gnullvm]" >&2; exit 2;;
 esac
+if ! command -v xorriso >/dev/null 2>&1; then
+    echo 'Missing xorriso; install it before creating the tools ISO.' >&2
+    exit 1
+fi
+if [ "$c_only" = 1 ] && [ ! -f "ports/serenity/build/i686-$flavor/fail2play.exe" ]; then
+    printf 'Missing C executable; run ./ports/build-nt.sh c32-%s first.\n' "$flavor" >&2
+    exit 1
+fi
 vm_dir=${FAIL2PLAY_VM_DIR:-"$HOME/.local/share/fail2play-vms"}
 mkdir -p "$vm_dir"
 vm_dir=$(cd "$vm_dir" && pwd -P)

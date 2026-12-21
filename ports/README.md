@@ -10,15 +10,15 @@ does not provide a deployable alternative-OS SSH honeypot.
 | Target | Implemented | Not yet implemented or verified |
 |---|---|---|
 | Linux | Existing eleven-game implementation | No new deployment verification |
-| ReactOS i386 | VM boot, networking and Packet Paddle confirmed by owner; C Counter, Crossing and Block Tarpit candidates | Guest execution of other C games; remaining games; persistence, native engines, SSH and isolation |
+| ReactOS i386 | VM boot, networking and Packet Paddle confirmed by owner; C Counter, Crossing, Block Tarpit and Brute Force Bricks candidates | Guest execution of other C games; remaining games; persistence, native engines, SSH and isolation |
 | LiberNT amd64 | Development paused; guest boots with network disabled per owner | Revisit networking BSOD and game runtime after ReactOS and SerenityOS pass |
-| SerenityOS x86_64 | Packet Paddle confirmed by owner; shared C11 Counter, Crossing and Block Tarpit candidates; GNU SDK staging | New guest builds and other game execution; remaining games; SQLite and multiplayer; native engine adapters; SSH and isolation |
+| SerenityOS x86_64 | Packet Paddle confirmed by owner; shared C11 Counter, Crossing, Block Tarpit and Brute Force Bricks candidates; GNU SDK staging | New guest builds and other game execution; remaining games; SQLite and multiplayer; native engine adapters; SSH and isolation |
 
 The C engine translates the existing game models, not new game designs. No C++ is necessary for this milestone. The terminal renderers avoid unsupported
 UTF-8 glyphs. Block Tarpit uses solid colored cells with an ASCII fallback.
 The local runner refuses
-SSH_CONNECTION and does not save scores or matchmake. Paddle, Counter and
-Crossing retain their 30-minute local session limit; Block Tarpit has no
+SSH_CONNECTION and does not save scores or matchmake. Paddle, Counter, Crossing and
+Brute Force Bricks retain their 30-minute local session limit; Block Tarpit has no
 fixed session deadline. Do not use this runner as a remote transport.
 
 The Counter uses the existing 474-level catalog at build time, retaining the
@@ -28,7 +28,7 @@ or persisted campaign. Packet Crossing preserves the x86-64 Rust simulation
 (including 64-bit seeded lane generation even on 32-bit NT). Its Rust
 benchmark planner is used on the host for comparison, not embedded in the C
 human-play executable. The C rotation is still a fixed Packet Paddle default;
-`--list` and `--game NAME` select the four candidates.
+`--list` and `--game NAME` select the five candidates.
 
 The deferred Rust Windows build uses classic console input records for immediate input,
 and maps the built-in games' ANSI controls onto native Win32 screen, cursor,
@@ -167,6 +167,7 @@ c32.exe --game packet-paddle
 c32.exe --game the-counter
 c32.exe --game packet-crossing
 c32.exe --game block-tarpit
+c32.exe --game brute-force-bricks
 ```
 
 SerenityOS: open Terminal after starting the newly built image:
@@ -177,6 +178,7 @@ SerenityOS: open Terminal after starting the newly built image:
 /usr/local/bin/fail2play --game the-counter
 /usr/local/bin/fail2play --game packet-crossing
 /usr/local/bin/fail2play --game block-tarpit
+/usr/local/bin/fail2play --game brute-force-bricks
 ```
 
 In each game verify immediate movement without Enter, arrows, quit, Ctrl-C,
@@ -187,6 +189,9 @@ Block Tarpit: check A/D movement, both rotations (W/Z), S step, X hard
 drop, next piece, score and exit. Arrow keys and Space are also supported.
 The labeled 2000-row milestone never ends the game. A sustained exceptional
 clear/placement rate starts defensive waves after the newcomer grace period.
+Brute Force Bricks: check A/D movement, Space serve, G glide, S stop,
+P pause/resume, and C charge/F laser when obtained. Confirm colored bricks,
+brick collisions, level transition and loss of a life.
 Record OS build, complete error message and serial log for failures.
 Do not resume LiberNT tests yet.
 
@@ -289,3 +294,26 @@ Host renderer tests check all seven shapes, colors, the opponent well,
 garbage, uncolored borders and the plain-text fallback. Host model, PTY
 and UBSan tests and the ReactOS PE32 cross-build pass. The new color
 renderer has not yet been verified in either guest.
+
+## Fifth checkpoint: Brute Force Bricks
+
+The shared C model generates the existing 24-stage catalog from the Rust
+source at build time. It retains the recurring Checksum Sentinel boss,
+mirrored and reinforced campaigns, four-substep ball collisions, combo
+scoring, six power types, multiball, charge and twin lasers, boss shield
+cycles and damaging packets. The local adapter retains immediate input,
+33 ms simulation frames, a 64-event input budget, and the original controls.
+The colored renderer uses solid brick cells and ASCII ball/power glyphs
+without requiring Unicode support. Benchmark automation and score
+persistence are not part of this guest candidate.
+
+The no-argument NT build and tools ISO commands now select `c32-gnu`.
+Use `c32-gnullvm` explicitly for LLVM-MinGW. Only the explicit experimental
+`gnu` and `gnullvm` modes compile Rust Windows targets. Missing NT compiler
+diagnostics identify the absent tool instead of exiting silently.
+
+Host verification covers the first 100 stage loads, unique base layouts,
+armor and steel, pause and glide, capped power-ups, charge/laser cooldown,
+shield and packet damage, and legal-input victories over the opening stage
+and first boss. The new C model has not been checked for exact Rust state
+parity or compiled/tested in either guest at this checkpoint.

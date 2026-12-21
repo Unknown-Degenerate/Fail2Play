@@ -11,6 +11,7 @@
 #include "crossing.h"
 #include "tarpit.h"
 #include "tarpit_defense.h"
+#include "bricks.h"
 #include <errno.h>
 #include <inttypes.h>
 #include <stdio.h>
@@ -188,11 +189,11 @@ static int draw_paddle(const struct paddle_game *g, int interactive) {
     puts("+------------------------------------+\nW/S  K/J  8/2  UP/DOWN  MOVE | Q QUIT");
     return fflush(stdout) == EOF || ferror(stdout) ? -1 : 0;
 }
-enum game_id { GAME_PADDLE, GAME_COUNTER, GAME_CROSSING, GAME_TARPIT };
-static const char *const game_names[] = {"packet-paddle", "the-counter", "packet-crossing", "block-tarpit"};
-struct keys { unsigned escape, parameters; };
+enum game_id { GAME_PADDLE, GAME_COUNTER, GAME_CROSSING, GAME_TARPIT, GAME_BRICKS };
+static const char *const game_names[] = {"packet-paddle", "the-counter", "packet-crossing", "block-tarpit", "brute-force-bricks"};
+struct keys { unsigned escape, parameters; struct bb_actions bricks; };
 
-static int key(unsigned char byte, struct keys *keys, enum move *move) {
+static int key(unsigned char byte, struct keys *keys, enum game_id game, enum move *move) {
     if (byte == 'q' || byte == 'Q' || byte == 3) return 1;
     if (byte == 27) { keys->escape = 1; keys->parameters = 0; return 0; }
     if (keys->escape == 1) {
@@ -210,10 +211,23 @@ static int key(unsigned char byte, struct keys *keys, enum move *move) {
             case 'B': *move = MOVE_DOWN; break;
             case 'C': *move = MOVE_RIGHT; break;
             case 'D': *move = MOVE_LEFT; break;
-            case 'x': if (ss3) *move = MOVE_UP; break;
-            case 'r': if (ss3) *move = MOVE_DOWN; break;
+            case 'x': if (ss3 && game!=GAME_BRICKS) *move = MOVE_UP; break;
+            case 'r': if (ss3 && game!=GAME_BRICKS) *move = MOVE_DOWN; break;
             case 't': if (ss3) *move = MOVE_LEFT; break;
             case 'v': if (ss3) *move = MOVE_RIGHT; break;
+        }
+        return 0;
+    }
+    if(game==GAME_BRICKS){
+        switch(byte){
+            case 'a':case 'A':case 'h':case 'H':case '4':*move=MOVE_LEFT;break;
+            case 'd':case 'D':case 'l':case 'L':case '6':*move=MOVE_RIGHT;break;
+            case ' ':*move=MOVE_UP;break;
+            case 's':case 'S':*move=MOVE_DOWN;break;
+            case 'p':case 'P':*move=MOVE_PAUSE;break;
+            case 'g':case 'G':*move=MOVE_GLIDE;break;
+            case 'c':case 'C':*move=MOVE_CHARGE;break;
+            case 'f':case 'F':*move=MOVE_LASER;break;
         }
         return 0;
     }
@@ -231,7 +245,21 @@ static int key(unsigned char byte, struct keys *keys, enum move *move) {
 }
 // Timed games keep the last valid move per tick. Counter keeps each action
 // in order instead of losing queued puzzle moves during a timed frame.
-static int accept(enum game_id game, enum move candidate, enum move *move) {
+static int accept(enum game_id game, enum move candidate, enum move *move,struct keys *keys) {
+    if(game==GAME_BRICKS){
+        struct bb_actions *a=&keys->bricks;
+        switch(candidate){
+            case MOVE_LEFT: case MOVE_RIGHT:a->direction=candidate==MOVE_LEFT?-1:1;a->stop=0;break;
+            case MOVE_UP:a->launch=1;break;
+            case MOVE_DOWN:a->stop=1;a->direction=0;break;
+            case MOVE_PAUSE:a->pause=!a->pause;break;
+            case MOVE_GLIDE:a->glide=!a->glide;break;
+            case MOVE_CHARGE:a->charge=1;break;
+            case MOVE_LASER:a->laser=1;break;
+            default:break;
+        }
+        return 0;
+    }
     if (candidate == MOVE_NONE) return 0;
     if (game == GAME_PADDLE && candidate != MOVE_UP && candidate != MOVE_DOWN) return 0;
     if (game == GAME_CROSSING && (candidate == MOVE_RESET || candidate == MOVE_CCW || candidate == MOVE_DROP)) return 0;
@@ -268,8 +296,8 @@ static int collect(int64_t deadline, struct keys *keys, enum game_id game, enum 
         else if (event.wVirtualKeyCode == 'C' &&
                  (event.dwControlKeyState & (LEFT_CTRL_PRESSED|RIGHT_CTRL_PRESSED))) return 1;
         else if (event.uChar.UnicodeChar > 0 && event.uChar.UnicodeChar <= 127 &&
-                 key((unsigned char)event.uChar.UnicodeChar, keys, &candidate)) return 1;
-        if (accept(game, candidate, move)) return 0;
+                 key((unsigned char)event.uChar.UnicodeChar, keys, game, &candidate)) return 1;
+        if (accept(game, candidate, move, keys)) return 0;
     }
     return 1;
 }
@@ -296,8 +324,8 @@ static int collect(int64_t deadline, struct keys *keys, enum game_id game, enum 
         if (amount <= 0) return amount == 0 ? 1 : -1;
         ++count;
         enum move candidate = MOVE_NONE;
-        if (key(byte, keys, &candidate)) return 1;
-        if (accept(game, candidate, move)) return 0;
+        if (key(byte, keys, game, &candidate)) return 1;
+        if (accept(game, candidate, move, keys)) return 0;
     }
     return 1;
 }
@@ -314,7 +342,7 @@ static int run_paddle(int interactive) {
     paddle_init(&g);
     uint64_t score = 0;
     int64_t opened = milliseconds(), restart = 0;
-    struct keys keys = {0,0};
+    struct keys keys = {0};
     if (opened < 0 || draw_paddle(&g, interactive) < 0) return 1;
     while (!should_stop()) {
         int64_t now = milliseconds();
@@ -373,7 +401,7 @@ static int run_counter(int interactive) {
     struct counter_game g;
     unsigned order[COUNTER_LEVELS], step = 0, best = 0;
     uint64_t moves = 0, previous = 0;
-    struct keys keys = {0,0};
+    struct keys keys = {0};
     counter_order(order);
     if (counter_load(&g, order[step]) < 0) return 1;
     int64_t opened = milliseconds();
@@ -436,7 +464,7 @@ static int run_crossing(int interactive) {
     int64_t opened = milliseconds(), last_input = opened;
     if (opened < 0) return 1;
     cross_init(&g, (uint64_t)time(NULL) ^ (uint64_t)opened);
-    struct keys keys = {0,0};
+    struct keys keys = {0};
     const char *message = "Reach the gate; avoid traffic and ride rafts across water.";
     if (draw_crossing(&g, message, interactive) < 0) return 1;
     while (!should_stop() && g.phase == CROSS_PLAYING) {
@@ -564,7 +592,7 @@ static int64_t min_time(int64_t a,int64_t b){return a<b?a:b;}
 static int run_tarpit(int interactive) {
     struct bt_game g;
     struct bt_defense d;
-    struct keys keys={0,0};
+    struct keys keys={0};
     int64_t opened=milliseconds();
     if(opened<0)return 1;
     uint64_t seed=(uint64_t)time(NULL)^(uint64_t)opened;
@@ -617,6 +645,69 @@ static int run_tarpit(int interactive) {
     return fflush(stdout)==EOF||ferror(stdout)?1:0;
 }
 
+static int draw_bricks(const struct bb_game *g,int interactive){
+    int color=tarpit_has_color(interactive);
+    if(interactive&&screen_clear()<0)return -1;
+    puts("BRUTE FORCE BRICKS");
+    if(g->boss.active)
+        printf("STAGE %u %s | HP %u %s | LIVES %u | SCORE %" PRIu64 "\n",
+            (unsigned)g->level,bb_title(g),(unsigned)g->boss.hp,bb_open(&g->boss)?"OPEN":"SHIELD",g->lives,g->score);
+    else printf("STAGE %u %s | LIVES %u | SCORE %" PRIu64 " | BRICKS %u\n",
+            (unsigned)g->level,bb_title(g),g->lives,g->score,g->remaining);
+    printf("%s | PADDLE COL %d\n",g->phase==BB_SERVE?"READY: SPACE TO SERVE":
+           g->phase==BB_LOST?"NO LIVES LEFT":g->paused?"PAUSED: P TO RESUME":"BALL ACTIVE",bb_paddle_col(g)+1);
+    printf("COMBO %u | BALLS %u | W %us S %us | GLIDE %s | C %u%s F %u\n",
+           g->combo*2,bb_count(g),(g->wide+29)/30,(g->slow+29)/30,g->glide?"ON":"OFF",
+           g->charges,g->charging?"*":"",g->lasers);
+    for(int y=0;y<BB_HEIGHT;++y){
+        putchar('|');
+        for(int x=0;x<BB_WIDTH;++x){
+            char c=bb_glyph(g,x,y);
+            unsigned hue=c=='#'||c=='='?1:c=='2'?3:c=='3'||c=='b'?7:c=='X'||c=='B'?BT_GARBAGE:0;
+            if(color&&tarpit_color(hue)<0)return -1;
+            putchar(color&&hue?' ':c);
+        }
+        if(color&&tarpit_color(0)<0)return -1;
+        puts("|");
+    }
+    putchar('+');for(int x=0;x<BB_WIDTH;++x)putchar('-');puts("+");
+    puts("A/D MOVE SPACE SERVE G GLIDE S STOP C CHARGE F LASER P PAUSE Q QUIT");
+    return fflush(stdout)==EOF||ferror(stdout)?-1:0;
+}
+static int run_bricks(int interactive){
+    struct bb_game g;
+    struct keys keys={0};
+    int64_t opened=milliseconds(),last_input=opened,last_render=opened;
+    int dirty=0;
+    if(opened<0)return 1;
+    bb_init(&g,(uint32_t)((uint64_t)time(NULL)^(uint64_t)opened));
+    if(draw_bricks(&g,interactive)<0)return 1;
+    while(!should_stop()&&g.phase!=BB_LOST){
+        int64_t now=milliseconds();
+        if(now<0)return 1;
+        if(now-opened>=30*60*1000)break;
+        keys.bricks=(struct bb_actions){0};
+        enum move move=MOVE_NONE;
+        int result=collect(min_time(now+BB_FRAME_MS,opened+30*60*1000),&keys,GAME_BRICKS,&move);
+        if(result<0)return 1;
+        if(result>0)break;
+        now=milliseconds();
+        if(now<0)return 1;
+        struct bb_actions a=keys.bricks;
+        if(a.direction||a.launch||a.pause||a.stop||a.glide||a.charge||a.laser)last_input=now;
+        if(now-last_input>=300*1000||now-opened>=30*60*1000)break;
+        enum bb_phase previous=g.phase;
+        float paddle_before=g.paddle;
+        bb_apply(&g,a);bb_tick(&g);
+        dirty|=(g.phase==BB_PLAYING&&!g.paused)||paddle_before!=g.paddle;
+        if((dirty&&now-last_render>=66)||previous!=g.phase||a.pause||a.glide){
+            if(draw_bricks(&g,interactive)<0)return 1;
+            last_render=now;dirty=0;
+        }
+    }
+    return finish(g.score,0);
+}
+
 int main(int argc, char **argv) {
     if (getenv("SSH_CONNECTION")) {
         fputs("C port is local-only until confinement and transport are verified.\n", stderr);
@@ -650,6 +741,7 @@ int main(int argc, char **argv) {
     int interactive = is_interactive();
     switch (game) {
         case GAME_TARPIT: return run_tarpit(interactive);
+        case GAME_BRICKS: return run_bricks(interactive);
         case GAME_COUNTER: return run_counter(interactive);
         case GAME_CROSSING: return run_crossing(interactive);
         default: return run_paddle(interactive);
