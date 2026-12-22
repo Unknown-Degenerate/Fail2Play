@@ -1,20 +1,21 @@
 # Alternative OS ports (work in progress)
 
 Base: Linux v1.0.0, commit b57c40303ed7722a16beb6b4a1e8f55713206027.
-Keep the implementation on the local `ports` branch until all guest and
-isolation checks pass. Do not merge or push partial changes. This branch
-does not provide a deployable alternative-OS SSH honeypot.
+The `ports` branch is an experimental local-play port, separate from the
+Linux release on `main`. Do not merge it into the release branch until
+guest and isolation checks pass. It does not provide a deployable
+alternative-OS SSH honeypot.
 
 ## Status
 
 | Target | Implemented | Not yet implemented or verified |
 |---|---|---|
 | Linux | Existing eleven-game implementation | No new deployment verification |
-| ReactOS i386 | Owner reports five C games playable; all eight original games implemented in C; native-engine launch support | Guest verification of latest renderer and three new C games; native engine installation/compatibility; persistence, SSH and isolation |
-| LiberNT amd64 | Development paused; guest boots with network disabled per owner | Revisit networking BSOD and game runtime after ReactOS and SerenityOS pass |
-| SerenityOS x86_64 | Owner reports five C games playable; all eight original games implemented in C; upstream port staging | Guest verification of latest renderer and three new C games; upstream engine builds and launch; SQLite, multiplayer, SSH and isolation |
+| ReactOS i386 | Eight original games implemented in C; native-engine launch support | Guest regression testing; native engine installation/compatibility; persistence, SSH and isolation |
+| LiberNT amd64 | Development paused; networking disabled | Revisit networking BSOD and game runtime after ReactOS and SerenityOS pass |
+| SerenityOS x86_64 | Eight original games implemented in C; upstream port staging | Guest regression testing; upstream engine builds and launch; SQLite, multiplayer, SSH and isolation |
 
-The C engine translates the existing game models, not new game designs. No C++ is necessary for this milestone. The terminal renderers avoid unsupported
+The C engine translates the existing game models, not new game designs. The shared runner is written in C. The terminal renderers avoid unsupported
 UTF-8 glyphs. Block Tarpit uses solid colored cells with an ASCII fallback.
 The local runner refuses
 SSH_CONNECTION and does not save scores or matchmake. Paddle, Counter, Crossing and
@@ -27,9 +28,25 @@ local solo: no shared room, randomized ordering within bands, reset cooldown,
 or persisted campaign. Packet Crossing preserves the x86-64 Rust simulation
 (including 64-bit seeded lane generation even on 32-bit NT). Its Rust
 benchmark planner is used on the host for comparison, not embedded in the C
-human-play executable. The no-argument executable opens a keyboard selector for all eleven
-titles, marking missing external engines. `--list` lists IDs, `--game NAME`
-launches directly, and `--today` remains a fixed Packet Paddle selection.
+human-play executable.
+
+## Game selector and display
+
+Run `fail2play` on SerenityOS or `c32.exe` on ReactOS without arguments.
+The selector lists eleven games, marking missing external engines. Press
+1–9, A or B, or use Up/Down and Enter. Q cancels the selector and exits a
+game. Run the executable again to select another game. `--list` lists IDs,
+`--game NAME` launches directly, and `--today` selects Packet Paddle.
+
+The eight built-in C games update changed rows rather than clearing the
+screen every frame. Use a terminal with at least 80 columns and 25 rows.
+Block Tarpit displays all seven tetrominoes in color, with an ASCII fallback
+for noninteractive output, `NO_COLOR` or `TERM=dumb`.
+
+Third-party engines support local launch only, without the Linux session
+wrappers, version pins, key patches, score parsers or confinement.
+
+## Experimental Rust runner
 
 The deferred Rust Windows build uses classic console input records for immediate input,
 and maps the built-in games' ANSI controls onto native Win32 screen, cursor,
@@ -38,12 +55,6 @@ SQLite code. There is an eight-game rotation on NT until safe adapters
 exist for NetHack, Brogue CE and Angband. No attempt is made to run them
 without confinement. The experimental NT executable refuses SSH_CONNECTION;
 that guard by itself is not a sandbox.
-
-Standard Rust 1.85 Windows targets import newer APIs including WaitOnAddress,
-WakeByAddressAll, GetSystemTimePreciseAsFileTime and bcryptprimitives.dll.
-These imports can block startup on ReactOS. Building a PE executable is not
-proof of OS compatibility. The C fallback targets a classic console with
-NT 5.2 PE subsystem metadata and a much smaller Win32 API surface.
 
 ## Host prerequisites
 
@@ -64,22 +75,16 @@ sudo pacman -Syu --needed qemu-desktop qemu-system-x86 qemu-img 7zip unzip curl 
 
 ### ReactOS-only C executable
 
-For the active ReactOS milestone, use the C-only build and ISO. No new Rust
+For ReactOS, use the C-only build and ISO. No new Rust
 target or 64-bit binary is necessary. Shut down the guest before replacing
 its tools ISO. These commands do not change the VM disk or your working
 network configuration:
 
 ```sh
-./ports/build-nt.sh c32-gnullvm
-./ports/make-tools-iso.sh c32-gnullvm
+./ports/build-nt.sh c32-gnu
+./ports/make-tools-iso.sh c32-gnu
 ./ports/vm.sh reactos
 ```
-
-The tested compiler is the official LLVM-MinGW MSVCRT toolchain; ensure
-`i686-w64-mingw32-clang` from that distribution is on PATH.
-Alternatively use `c32-gnu` for both scripts with GCC-MinGW installed
-(the exact compiler for the owner's successful Packet Paddle guest run was
-not recorded).
 
 ### Experimental Rust builds (deferred)
 
@@ -128,9 +133,8 @@ https://github.com/LiberNT/LiberNT/releases; the latter is a pre-installed
 image and needs no installer. The script saves hashes of downloaded artifacts
 for reproducibility; these are locally recorded, not independently published
 checksums. If an image has a boot regression, pin a different verified build
-rather than deleting the existing guest disk. The original boot configuration has not been exercised in this development
-environment. The owner has a working ReactOS VM; preserve local CPU/NIC changes
-and do not reinstall either guest for this checkpoint.
+rather than deleting the existing guest disk. Preserve existing guest disks
+and local CPU/NIC configuration when rebuilding the tools ISO.
 
 ## Local C tests and SerenityOS
 
@@ -142,7 +146,7 @@ python3 ports/serenity/tests/pty_test.py ports/serenity/build/fail2play
 
 For SerenityOS, follow the host prerequisites in the upstream build guide:
 https://github.com/SerenityOS/serenity/blob/master/Documentation/BuildInstructions.md.
-Use the GNU x86_64 toolchain for this first test. From Fail2Play's root,
+Use the GNU x86_64 toolchain. From Fail2Play's root,
 assuming the Serenity repository is an existing sibling named `serenity`:
 
 ```sh
@@ -156,7 +160,7 @@ sibling location. The install step builds the OS and its cross-toolchain.
 The staging script checks the compiler target and sysroot, compiles the C
 games, and installs the ELF binary into the existing
 `Build/x86_64/Root/usr/local/bin` staging tree. The next image build should
-include it. No native SDK was available to execute this workflow here.
+include it.
 
 ## Guest smoke tests
 
@@ -215,147 +219,9 @@ Release gates still required:
 - Guest-level regression tests; no missing DLLs or unverified score writes.
 - Linux suite and existing Docker build on every candidate.
 
-Only after the gates pass should the owner push the final branch.
+## Third-party engines
 
-## Validation recorded for this checkpoint
-
-- Linux `cargo test --locked`: 175 passed, 0 failed, 5 existing ignored.
-- C11 host compile: strict warnings; 5 model tests, CLI smoke and immediate
-  keypress/terminal restoration via a PTY passed.
-- C host undefined-behavior sanitizer: model and CLI checks passed.
-- Rust/C solo parity: identical state for all 7,739 tested transitions in 24
-  seeded key traces.
-- Rust 1.85 LLVM-MinGW MSVCRT `i686-pc-windows-gnullvm` and
-  `x86_64-pc-windows-gnullvm`: linked release executables with static compiler
-  runtime; game/database logic has not been executed on a guest.
-- C MSVCRT Win32 PE32 and PE32+ candidates linked with the same toolchain.
-  The C binaries import only KERNEL32.dll and msvcrt.dll. Their import lists
-  contain none of the newer Rust synchronization APIs noted above.
-- GNU Rust targets were type-checked on both architectures with LLVM-MinGW
-  for SQLite; full GNU-target linking requires the GCC-MinGW runtime
-  libraries and was not completed with the LLVM compiler.
-- QEMU, native Serenity SDK, Docker, and an NT test VM were unavailable.
-  Shell scripts have syntax checks, but the installer, guest boots and ISO
-  creation have not been exercised here.
-
-## Second checkpoint verification
-
-- Linux Rust regression suite: 175 passed, 0 failed, 5 ignored.
-- C strict compile and host model tests: Packet Paddle, 474 Counter puzzles
-  (79,939 certified moves, campaign permutation), Crossing water drift,
-  drowning, swept edges, barriers and 36 stage transitions.
-- C/Rust parity: 7,739 Paddle transitions and 5,997 Crossing state rows
-  (including all board glyphs and three complete 36-stage campaigns).
-- Immediate keys, arrows, quit and terminal restoration via PTY in all
-  three games. Host model and CLI tests also passed with UBSan.
-- ReactOS PE32 C candidate linked with LLVM-MinGW MSVCRT 20261215, x86 console
-  subsystem 5.02; imports only KERNEL32.dll and msvcrt.dll.
-- No QEMU or Serenity SDK in this environment; guest execution, Serenity
-  cross-compilation, and the ISO creation step are still unverified.
-  Nothing has been pushed to GitHub.
-
-## Third checkpoint: Block Tarpit
-
-The native C candidate preserves the 10-column, 16-visible + 4-hidden-row
-well, the original deterministic generator, wall kicks, lock-out, bonded
-fragment cascades, multi-row bonus, duel score multiplier, every-fourth-quad
-attack cycle and exact-height cascade garbage. It also implements the
-session-local defensive opponents: five escalating tiers and the sixth-tier
-Divine Smite (three-ply search using current piece, visible preview, and all
-seven possible unknown third pieces, with the same beam limits). The local
-wave schedule uses the existing exceptional-pace detector, introduction,
-cooldown and timeout. The renderer includes a side-by-side opponent well
-when a wave starts.
-
-Only local gameplay is enabled. Real-player matchmaking, persistent scoring,
-external engine adapters and SSH confinement remain unimplemented in C. The
-C executable does not include the Rust operator-only bot-duel and lab
-interfaces. The owner confirmed Packet Paddle ran in both guests and
-reported Block Tarpit working as a proof of concept.
-
-Validation:
-- Model parity: 13,661 matching Rust/C states, including seeded manual
-  inputs, all six defensive bot placement policies, score, board/bonds,
-  attacks and cascades. The oracle is generated from the unchanged Rust
-  source at test time.
-- C tests: hidden-row lock-out, rotation, cascade scoring, 2000-row
-  continuation, garbage and all six waves with simulated clock progression.
-- All four games passed immediate-input and terminal restoration PTY tests.
-  Strict C11 and UBSan host checks passed.
-- Linux Rust regression suite: 175 passed, 5 ignored.
-- ReactOS PE32 LLVM-MinGW MSVCRT build linked; imports remain only
-  KERNEL32.dll and msvcrt.dll. QEMU and the native Serenity SDK were not
-  available here to rerun guest tests.
-
-## Fourth checkpoint: colored Block Tarpit
-
-The seven existing four-cell tetrominoes retain their canonical geometry,
-rotations and gameplay. Active and settled pieces, the next-piece preview
-and the opponent's well are drawn with solid two-character colored cells.
-The I/J/L/O/S/T/Z palette follows the Rust renderer on ANSI terminals.
-ReactOS uses native Win32 console attributes; the limited classic palette
-approximates orange with dark yellow. Garbage is gray. A non-interactive
-terminal, `NO_COLOR`, or `TERM=dumb` selects the plain-text renderer.
-
-Host renderer tests check all seven shapes, colors, the opponent well,
-garbage, uncolored borders and the plain-text fallback. Host model, PTY
-and UBSan tests and the ReactOS PE32 cross-build pass. The new color
-renderer has not yet been verified in either guest.
-
-## Fifth checkpoint: Brute Force Bricks
-
-The shared C model generates the existing 24-stage catalog from the Rust
-source at build time. It retains the recurring Checksum Sentinel boss,
-mirrored and reinforced campaigns, four-substep ball collisions, combo
-scoring, six power types, multiball, charge and twin lasers, boss shield
-cycles and damaging packets. The local adapter retains immediate input,
-33 ms simulation frames, a 64-event input budget, and the original controls.
-The colored renderer uses solid brick cells and ASCII ball/power glyphs
-without requiring Unicode support. Benchmark automation and score
-persistence are not part of this guest candidate.
-
-The no-argument NT build and tools ISO commands now select `c32-gnu`.
-Use `c32-gnullvm` explicitly for LLVM-MinGW. Only the explicit experimental
-`gnu` and `gnullvm` modes compile Rust Windows targets. Missing NT compiler
-diagnostics identify the absent tool instead of exiting silently.
-
-Host verification covers the first 100 stage loads, unique base layouts,
-armor and steel, pause and glide, capped power-ups, charge/laser cooldown,
-shield and packet damage, and legal-input victories over the opening stage
-and first boss. The new C model has not been checked for exact Rust state
-parity or compiled/tested in either guest at this checkpoint.
-
-## Sixth checkpoint: selector, incremental display and remaining original games
-
-Run `fail2play` on SerenityOS or `c32.exe` on ReactOS without arguments.
-The selector displays eleven games. Press 1-9, A or B, or use Up/Down and
-Enter. Q cancels the selector and exits a game. Launch the selector again
-after a session closes. Direct launch and `--list` remain available.
-
-All eight built-in C games construct a bounded character/attribute frame
-in memory and update only changed rows. SerenityOS uses ANSI positioning
-and colors; classic NT uses WriteConsoleOutputA with native attributes.
-A full clear occurs only at scene entry or a detected terminal resize.
-Shrunken/removed rows are overwritten, and unchanged frames emit no
-output. The renderer clips to the terminal dimensions; use at least an
-80-column x 25-row terminal. Noninteractive output remains plain text.
-
-- **Port Invaders:** all 30 waves, three motherships, three command centers,
-  persistent shield damage, repair couriers, homing/blast projectiles,
-  animated two-cell sprites, colors, fire hold grace and rate limit.
-- **Rogue Access:** 13 procedural sectors over five depths, fog of war,
-  eight-way movement, combat, hunger, inventory/equipment/drop,
-  offerings, Wardens and telegraphed strikes.
-- **The Depths:** seeded connected floor, combat, supplies, key/gate,
-  pet feeding/following, hunger and escape. This is a local solo world;
-  no shared database, leases, other players or persisted corpses.
-
-All eight remain local-only: no persisted scores, score validation,
-SSH transport, shared multiplayer or OS-specific isolation. The
-third-party engines below support local launch only, not the Linux
-session wrappers, version pins, key patches, score parsers or confinement.
-
-### Actual third-party engines on SerenityOS
+### SerenityOS
 
 Serenity's upstream Ports catalog contains `nethack`, `brogue` and
 `angband`. Build these separately using the existing OS checkout:
@@ -377,7 +243,7 @@ the absolute executable path before running Fail2Play. The upstream
 frontend is used (which may be graphical). See
 https://github.com/SerenityOS/serenity/blob/master/Ports/README.md.
 
-### Actual third-party engines on ReactOS
+### ReactOS
 
 Use original upstream distributions or cross-built binaries compatible with
 32-bit NT. Windows packages are candidates, not verified ReactOS ports.
@@ -418,28 +284,6 @@ https://www.nethack.org/, https://github.com/BrogueCE/BrogueCE/releases,
 https://github.com/angband/angband/releases. Some releases may be x64
 or require newer Windows APIs. Do not claim compatibility without guest
 tests, and never add these external distributions to the port branch.
-
-### Sixth checkpoint verification
-
-Host checks:
-- Eight native games passed model and immediate-input PTY tests,
-  including a build with the undefined-behavior sanitizer.
-- The selector launches games by direct hotkey and arrow/Enter, and all
-  three external hand-off paths pass using a mock local executable.
-- Renderer tests check one clear at start, changed rows, stale-cell
-  erasure, colors, identical frame suppression, and terminal restoration.
-- Port Invaders: 30 wave layouts, six bosses, cooldown, pulse, blast
-  damage, and eight bounded legal-input trajectories. Seed 1 matches
-  the existing Rust balance test failure (wave 21, score 92925);
-  the original's ignored full-campaign bot test is not a release pass.
-- Rogue Access: 832 connected sectors (64 seeds), sector progression,
-  Wardens, marked strikes, inventory, blessings, and hunger.
-- The Depths: 128 seeded solo expeditions completed with real combat,
-  key/door, pet feeding and hunger.
-- Full differential Rust/C trajectories for the newly ported games,
-  native guest rebuilds, external upstream builds and guest runtime
-  remain to be verified. No guest SDK or MinGW compiler was available
-  at this checkpoint. LiberNT remains deferred.
 
 ### NetHack 5.0.0 and local engine configuration
 
