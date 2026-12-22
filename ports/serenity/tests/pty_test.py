@@ -8,12 +8,13 @@ import termios
 import time
 
 
-def verify(game, steps, ending=b"ACCESS DENIED - SESSION CLOSED"):
+def verify(game, steps, ending=b"ACCESS DENIED - SESSION CLOSED", clears=1):
     master, slave = pty.openpty()
     original = termios.tcgetattr(slave)
-    proc = subprocess.Popen([sys.argv[1], "--game", game],
+    proc = subprocess.Popen([sys.argv[1]] + (["--game", game] if game is not None else []),
                             stdin=slave, stdout=slave, stderr=slave)
     data = bytearray()
+    transcript = bytearray()
 
     def expect(needle):
         deadline = time.monotonic() + 5
@@ -26,6 +27,7 @@ def verify(game, steps, ending=b"ACCESS DENIED - SESSION CLOSED"):
                 if not chunk:
                     raise AssertionError("premature EOF")
                 data.extend(chunk)
+                transcript.extend(chunk)
         data.clear()
 
     try:
@@ -38,6 +40,7 @@ def verify(game, steps, ending=b"ACCESS DENIED - SESSION CLOSED"):
         expect(ending)
         assert proc.wait(timeout=5) == 0
         assert termios.tcgetattr(slave) == original
+        assert transcript.count(b"\x1b[2J") == clears, f"{game}: full-screen clear count {transcript.count(bytes([27])+b'[2J')}"
         print(f"{game}: immediate movement, quit and restoration passed")
     finally:
         if proc.poll() is None:
@@ -62,3 +65,14 @@ verify("brute-force-bricks", [(None, b"PADDLE COL 31"), (b"d", b"PADDLE COL 34")
                              (b"p", b"PAUSED: P TO RESUME"), (b"p", b"BALL ACTIVE")])
 
 verify("brute-force-bricks", [(None, b"PADDLE COL 31"), (b"\x1b[D", b"PADDLE COL 28")])
+
+verify("port-invaders", [(None, b"SHIP COL 20"), (b"d", b"SHIP COL 21"),
+                         (b"f", b"SHOTS 1"), (b"e", b"PULSES 0")])
+verify("rogue-access", [(None, b"TURNS 0"), (b"i", b"INVENTORY"), (b"i", b"HJKL/WASD MOVE"),
+                         (b".", b"TURNS 1")])
+verify("the-depths", [(None, b"TURNS 0"), (b"i", b"INVENTORY"), (b"i", b"WASD/HJKL MOVE"),
+                       (b".", b"TURNS 1")])
+verify(None, [(None, b"FAIL2PLAY | LOCAL GAMES"), (b"\x1b[B", b"> 2. The Counter"),
+              (b"\r", b"THE COUNTER | SOLO"), (b"d", b"MOVES 1")], clears=2)
+verify(None, [(None, b"FAIL2PLAY | LOCAL GAMES"), (b"7", b"ROGUE ACCESS"),
+              (b".", b"TURNS 1")], clears=2)

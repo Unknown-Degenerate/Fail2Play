@@ -10,9 +10,9 @@ does not provide a deployable alternative-OS SSH honeypot.
 | Target | Implemented | Not yet implemented or verified |
 |---|---|---|
 | Linux | Existing eleven-game implementation | No new deployment verification |
-| ReactOS i386 | VM boot, networking and Packet Paddle confirmed by owner; C Counter, Crossing, Block Tarpit and Brute Force Bricks candidates | Guest execution of other C games; remaining games; persistence, native engines, SSH and isolation |
+| ReactOS i386 | Owner reports five C games playable; all eight original games implemented in C; native-engine launch support | Guest verification of latest renderer and three new C games; native engine installation/compatibility; persistence, SSH and isolation |
 | LiberNT amd64 | Development paused; guest boots with network disabled per owner | Revisit networking BSOD and game runtime after ReactOS and SerenityOS pass |
-| SerenityOS x86_64 | Packet Paddle confirmed by owner; shared C11 Counter, Crossing, Block Tarpit and Brute Force Bricks candidates; GNU SDK staging | New guest builds and other game execution; remaining games; SQLite and multiplayer; native engine adapters; SSH and isolation |
+| SerenityOS x86_64 | Owner reports five C games playable; all eight original games implemented in C; upstream port staging | Guest verification of latest renderer and three new C games; upstream engine builds and launch; SQLite, multiplayer, SSH and isolation |
 
 The C engine translates the existing game models, not new game designs. No C++ is necessary for this milestone. The terminal renderers avoid unsupported
 UTF-8 glyphs. Block Tarpit uses solid colored cells with an ASCII fallback.
@@ -27,8 +27,9 @@ local solo: no shared room, randomized ordering within bands, reset cooldown,
 or persisted campaign. Packet Crossing preserves the x86-64 Rust simulation
 (including 64-bit seeded lane generation even on 32-bit NT). Its Rust
 benchmark planner is used on the host for comparison, not embedded in the C
-human-play executable. The C rotation is still a fixed Packet Paddle default;
-`--list` and `--game NAME` select the five candidates.
+human-play executable. The no-argument executable opens a keyboard selector for all eleven
+titles, marking missing external engines. `--list` lists IDs, `--game NAME`
+launches directly, and `--today` remains a fixed Packet Paddle selection.
 
 The deferred Rust Windows build uses classic console input records for immediate input,
 and maps the built-in games' ANSI controls onto native Win32 screen, cursor,
@@ -168,6 +169,9 @@ c32.exe --game the-counter
 c32.exe --game packet-crossing
 c32.exe --game block-tarpit
 c32.exe --game brute-force-bricks
+c32.exe --game port-invaders
+c32.exe --game rogue-access
+c32.exe --game the-depths
 ```
 
 SerenityOS: open Terminal after starting the newly built image:
@@ -179,6 +183,9 @@ SerenityOS: open Terminal after starting the newly built image:
 /usr/local/bin/fail2play --game packet-crossing
 /usr/local/bin/fail2play --game block-tarpit
 /usr/local/bin/fail2play --game brute-force-bricks
+/usr/local/bin/fail2play --game port-invaders
+/usr/local/bin/fail2play --game rogue-access
+/usr/local/bin/fail2play --game the-depths
 ```
 
 In each game verify immediate movement without Enter, arrows, quit, Ctrl-C,
@@ -317,3 +324,119 @@ armor and steel, pause and glide, capped power-ups, charge/laser cooldown,
 shield and packet damage, and legal-input victories over the opening stage
 and first boss. The new C model has not been checked for exact Rust state
 parity or compiled/tested in either guest at this checkpoint.
+
+## Sixth checkpoint: selector, incremental display and remaining original games
+
+Run `fail2play` on SerenityOS or `c32.exe` on ReactOS without arguments.
+The selector displays eleven games. Press 1-9, A or B, or use Up/Down and
+Enter. Q cancels the selector and exits a game. Launch the selector again
+after a session closes. Direct launch and `--list` remain available.
+
+All eight built-in C games construct a bounded character/attribute frame
+in memory and update only changed rows. SerenityOS uses ANSI positioning
+and colors; classic NT uses WriteConsoleOutputA with native attributes.
+A full clear occurs only at scene entry or a detected terminal resize.
+Shrunken/removed rows are overwritten, and unchanged frames emit no
+output. The renderer clips to the terminal dimensions; use at least an
+80-column x 25-row terminal. Noninteractive output remains plain text.
+
+- **Port Invaders:** all 30 waves, three motherships, three command centers,
+  persistent shield damage, repair couriers, homing/blast projectiles,
+  animated two-cell sprites, colors, fire hold grace and rate limit.
+- **Rogue Access:** 13 procedural sectors over five depths, fog of war,
+  eight-way movement, combat, hunger, inventory/equipment/drop,
+  offerings, Wardens and telegraphed strikes.
+- **The Depths:** seeded connected floor, combat, supplies, key/gate,
+  pet feeding/following, hunger and escape. This is a local solo world;
+  no shared database, leases, other players or persisted corpses.
+
+All eight remain local-only: no persisted scores, score validation,
+SSH transport, shared multiplayer or OS-specific isolation. The
+third-party engines below support local launch only, not the Linux
+session wrappers, version pins, key patches, score parsers or confinement.
+
+### Actual third-party engines on SerenityOS
+
+Serenity's upstream Ports catalog contains `nethack`, `brogue` and
+`angband`. Build these separately using the existing OS checkout:
+
+```sh
+./ports/build-serenity-engines.sh ../serenity
+./ports/build-serenity.sh ../serenity
+(cd ../serenity && MAKEJOBS=8 Meta/serenity.sh run x86_64 GNU)
+```
+
+The installer invokes each upstream package script (which can download
+dependencies and sources) using the existing x86_64 GNU build tree.
+Installed versions follow the local Serenity checkout and may differ
+from the Linux release pins. The selector checks fixed paths under
+`/usr/local/bin`, `/usr/local/games` and `/usr/games`. If an engine
+installs elsewhere, set its corresponding environment variable
+(`FAIL2PLAY_NETHACK`, `FAIL2PLAY_BROGUE` or `FAIL2PLAY_ANGBAND`) to
+the absolute executable path before running Fail2Play. The upstream
+frontend is used (which may be graphical). See
+https://github.com/SerenityOS/serenity/blob/master/Ports/README.md.
+
+### Actual third-party engines on ReactOS
+
+Use original upstream distributions or cross-built binaries compatible with
+32-bit NT. Windows packages are candidates, not verified ReactOS ports.
+Their full data directories must accompany the executables. Put each
+distribution into a named subdirectory of the same host folder:
+
+```text
+nt-engines/
+  nethack/nethack.exe
+  brogue/brogue.exe
+  angband/angband.exe
+```
+
+Each game is optional. Build the tools ISO with the explicitly supplied
+engine directory:
+
+```sh
+./ports/build-nt.sh
+FAIL2PLAY_NT_ENGINES_DIR="$HOME/Downloads/nt-engines" ./ports/make-tools-iso.sh
+```
+
+The staging script rejects non-i386 PE32 executables/DLLs and symlinks;
+this check does not establish NT API compatibility. In the guest, copy
+the read-only CD's `engines` directory to a writable local path, for
+example (assuming D: is the tools CD):
+
+```bat
+xcopy D:\engines C:\Fail2Play\engines /E /I
+D:\c32.exe
+```
+
+Use the default paths `C:\Fail2Play\engines\nethack\nethack.exe`,
+`C:\Fail2Play\engines\brogue\brogue.exe`, and
+`C:\Fail2Play\engines\angband\angband.exe`, or set the same
+environment variables to absolute paths. The launch process uses the
+engine directory as its working directory. Sources:
+https://www.nethack.org/, https://github.com/BrogueCE/BrogueCE/releases,
+https://github.com/angband/angband/releases. Some releases may be x64
+or require newer Windows APIs. Do not claim compatibility without guest
+tests, and never add these external distributions to the port branch.
+
+### Sixth checkpoint verification
+
+Host checks:
+- Eight native games passed model and immediate-input PTY tests,
+  including a build with the undefined-behavior sanitizer.
+- The selector launches games by direct hotkey and arrow/Enter, and all
+  three external hand-off paths pass using a mock local executable.
+- Renderer tests check one clear at start, changed rows, stale-cell
+  erasure, colors, identical frame suppression, and terminal restoration.
+- Port Invaders: 30 wave layouts, six bosses, cooldown, pulse, blast
+  damage, and eight bounded legal-input trajectories. Seed 1 matches
+  the existing Rust balance test failure (wave 21, score 92925);
+  the original's ignored full-campaign bot test is not a release pass.
+- Rogue Access: 832 connected sectors (64 seeds), sector progression,
+  Wardens, marked strikes, inventory, blessings, and hunger.
+- The Depths: 128 seeded solo expeditions completed with real combat,
+  key/door, pet feeding and hunger.
+- Full differential Rust/C trajectories for the newly ported games,
+  native guest rebuilds, external upstream builds and guest runtime
+  remain to be verified. No guest SDK or MinGW compiler was available
+  at this checkpoint. LiberNT remains deferred.

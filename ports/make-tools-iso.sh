@@ -31,6 +31,11 @@ for pair in i686:32 x86_64:64; do
     cp "ports/serenity/build/$arch-$flavor/fail2play.exe" "$tmp/files/c$bits.exe"
 done
 fi
+# Optional, explicitly supplied upstream engine distributions. The guest must
+# copy them to a writable installation directory before play.
+if [ -n "${FAIL2PLAY_NT_ENGINES_DIR:-}" ]; then
+    python3 ports/stage-nt-engines.py "$FAIL2PLAY_NT_ENGINES_DIR" "$tmp/files/engines"
+fi
 xorriso -as mkisofs -J -R -V FAIL2PLAY_PORTS -o "$tmp/tools.iso" "$tmp/files"
 mv "$tmp/tools.iso" "$vm_dir/tools.iso"
 printf 'Created %s/tools.iso\n' "$vm_dir"
