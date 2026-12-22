@@ -17,11 +17,21 @@ work=$(cd "$work" && pwd -P)
 cd "$work"
 fetch() {
     url=$1 file=$2 digest=$3
+    # Discard a cached file that no longer matches
+    if [ -f "$file" ] && ! printf '%s  %s\n' "$digest" "$file" | sha256sum -c - >/dev/null 2>&1; then
+        echo "Discarding bad cached file: $file" >&2
+        rm -f "$file"
+    fi
     if [ ! -f "$file" ]; then
         curl --fail --location --retry 2 "$url" -o "$file.part"
+        # Verify before it enters the cache
+        if ! printf '%s  %s\n' "$digest" "$file.part" | sha256sum -c -; then
+            rm -f "$file.part"
+            echo "Hash mismatch for download: $url" >&2
+            exit 1
+        fi
         mv "$file.part" "$file"
     fi
-    printf '%s  %s\n' "$digest" "$file" | sha256sum -c -
 }
 fetch 'https://www.nethack.org/download/5.0.0/nethack-500-src.tgz' nethack-500-src.tgz 2959b7886aac76185b90aea0c9f80d14343f604de0ae96b3dd2a760f7ab3bde9
 fetch 'https://www.lua.org/ftp/lua-5.4.8.tar.gz' lua-5.4.8.tar.gz 4f18ddae154e793e46eeab727c59ef1c0c0c2b744e7b94219710d76f530629ae
