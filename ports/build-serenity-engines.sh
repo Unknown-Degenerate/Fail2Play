@@ -14,6 +14,11 @@ for port in nethack brogue angband; do
         exit 1
     }
 done
+# Do not silently install an older upstream package from an older checkout.
+if ! grep -Eq "^[[:space:]]*version=['\"]?5\.0\.0['\"]?[[:space:]]*$" "$serenity/Ports/nethack/package.sh"; then
+    echo 'This checkout does not contain the NetHack 5.0.0 recipe. Update the upstream Ports/nethack recipe and its patches before building.' >&2
+    exit 1
+fi
 for port in nethack brogue angband; do
     printf 'Building native Serenity port: %s\n' "$port"
     (cd "$serenity/Ports/$port" && ./package.sh)

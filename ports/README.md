@@ -440,3 +440,49 @@ Host checks:
   native guest rebuilds, external upstream builds and guest runtime
   remain to be verified. No guest SDK or MinGW compiler was available
   at this checkpoint. LiberNT remains deferred.
+
+### NetHack 5.0.0 and local engine configuration
+
+The Serenity engine installer requires the upstream
+`Ports/nethack/package.sh` to declare 5.0.0; it refuses an older recipe.
+Update the OS checkout's recipe and its matching patches if necessary.
+This does not change the version pinned by Fail2Play's Linux game wrapper.
+
+For the 32-bit NT candidate, the official NetHack 5.0.0 Windows download
+is not suitable as-is for the existing i386 VM. The source-build helper
+downloads the upstream release and Lua 5.4.8 with pinned SHA256 sums,
+uses MinGW i686 and Wine for the build-time PE32 utilities, disables
+GUI/sound and optional curses, and substitutes the older CryptoAPI and
+CSIDL folder APIs for newer Windows APIs. It leaves
+gameplay, data files and the upstream license unchanged.
+
+On a Debian/Ubuntu/Mint host with working 32-bit Wine and MinGW:
+
+```sh
+./ports/build-nethack-nt.sh "$HOME/Downloads/nt-engines"
+./ports/build-nt.sh c32-gnu
+FAIL2PLAY_NT_ENGINES_DIR="$HOME/Downloads/nt-engines" ./ports/make-tools-iso.sh c32-gnu
+```
+
+The script is a source-build candidate, not a verified ReactOS binary.
+It preserves build logs when compilation fails. Check
+`NetHack.exe --version` and start a new game in the guest, rather
+than copying incompatible saves from a previous release. Do not
+replace a previously working distribution until the new one is tested.
+
+One optional, machine-local menu entry can be installed using a
+three-line plain-text configuration (lower-case ID, printable title,
+absolute executable path, each terminated by a newline). Its default
+path is `/usr/local/etc/fail2play.local-game` on SerenityOS and
+`C:\Fail2Play\engines\local-game.txt` on NT. The optional ISO staging
+input may contain `local-game.txt` and a matching `local/` directory
+with the full PE32 application distribution. The config path in the
+third line must be under `C:\Fail2Play\engines\local\`. Copy the
+complete engines directory into the guest as before. The local entry
+appears as C in the selector; without configuration, the original
+eleven entries are unchanged. Local configs and distributions must not be
+committed.
+
+The default NT build remains GNU MinGW. For an extracted LLVM-MinGW
+toolchain use `export LLVM_MINGW=/path/to/extracted/llvm-mingw` and
+select `c32-gnullvm` consistently for both build and ISO scripts.

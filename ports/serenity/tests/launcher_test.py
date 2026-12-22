@@ -10,6 +10,7 @@ binary = pathlib.Path(sys.argv[1]).resolve()
 stage = pathlib.Path(__file__).resolve().parents[2] / "stage-nt-engines.py"
 env = os.environ.copy()
 env.pop("SSH_CONNECTION", None)
+env["FAIL2PLAY_LOCAL_GAME_CONFIG"] = os.devnull
 
 def run(args, **kwargs):
     return subprocess.run([str(binary), *args], env=kwargs.pop("env", env),
@@ -37,6 +38,18 @@ with tempfile.TemporaryDirectory() as tmp:
         assert result.returncode != 0 and "NATIVE HANDOFF OK" not in result.stdout
         result = run(["--game", name], env=dict(env, **{var: str(base / "missing")}))
         assert result.returncode == 2 and var in result.stderr
+    config = base / "local-game.txt"
+    config.write_text(f"private-game\nPrivate local game\n{executable}\n")
+    local_env = dict(env, FAIL2PLAY_LOCAL_GAME_CONFIG=str(config))
+    assert run(["--list"], env=local_env).stdout.splitlines() == names + ["private-game"]
+    for args, keys in [(["--game", "private-game"], ""), ([], "c")]:
+        result = run(args, env=local_env, input=keys)
+        assert result.returncode == 0 and "NATIVE HANDOFF OK" in result.stdout
+    assert run([], env=dict(local_env, SSH_CONNECTION="test"), input="c").returncode != 0
+    config.write_text(f"nethack\nDuplicate\n{executable}\n")
+    assert run(["--list"], env=local_env).stdout.splitlines() == names
+    config.write_text("extra\nInvalid\nrelative/path\n")
+    assert run(["--list"], env=local_env).stdout.splitlines() == names
     source = base / "sources"
     folder = source / "nethack"
     folder.mkdir(parents=True)
@@ -55,7 +68,14 @@ with tempfile.TemporaryDirectory() as tmp:
     cmd = [sys.executable, str(stage), str(source), str(destination)]
     subprocess.run(cmd, check=True, capture_output=True)
     assert (destination / "nethack" / "NetHack.exe").read_bytes() == exe.read_bytes()
+    local = source / "local"
+    local.mkdir()
+    (local / "extra.exe").write_bytes(header(0x14C, 0x10B))
+    (source / "local-game.txt").write_text("extra\nExtra game\nC:\\Fail2Play\\engines\\local\\extra.exe\n")
+    subprocess.run([*cmd[:-1], str(base / "with-local")], check=True, capture_output=True)
+    assert (base / "with-local" / "local-game.txt").is_file()
+    assert (base / "with-local" / "local" / "extra.exe").is_file()
     exe.write_bytes(header(0x8664, 0x20B))
     result = subprocess.run([*cmd[:-1], str(base / "rejected")], capture_output=True, text=True)
     assert result.returncode != 0 and "Not an i386 PE32" in result.stderr
-print("Launcher: eleven entries, all three native hand-offs, missing engine/SSH rejection and PE32 staging gate passed")
+print("Launcher: eleven entries, all three native hand-offs, configurable local entry, missing engine/SSH rejection and PE32 staging gate passed")

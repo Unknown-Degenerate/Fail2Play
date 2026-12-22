@@ -3,6 +3,7 @@
 No downloads, no execution; reject non-i386 binaries and symlinks.
 """
 import pathlib
+import re
 import shutil
 import struct
 import sys
@@ -22,7 +23,26 @@ def pe32(path):
 
 def stage(src, dst):
     selected = 0
-    for name, executable in ENGINES.items():
+    engines = dict(ENGINES)
+    config = src / "local-game.txt"
+    if config.exists() or config.is_symlink():
+        if config.is_symlink() or not config.is_file():
+            raise ValueError("Invalid local-game.txt")
+        if config.stat().st_size > 1024:
+            raise ValueError("Local game configuration too large")
+        lines = config.read_text(encoding="ascii").splitlines()
+        if len(lines) != 3 or not re.fullmatch(r"[a-z0-9-]{1,39}", lines[0]) or not re.fullmatch(r"[ -~]{1,47}", lines[1]):
+            raise ValueError("Invalid local game id/title")
+        prefix = "C:" + chr(92) + chr(92).join(("Fail2Play", "engines", "local", ""))
+        if not lines[2].lower().startswith(prefix.lower()):
+            raise ValueError("Local game executable must be installed in C:/Fail2Play/engines/local/")
+        executable = lines[2][len(prefix):]
+        if not re.fullmatch(r"[a-zA-Z0-9_.-]+[.]exe", executable, flags=re.I):
+            raise ValueError("Invalid local executable basename")
+        if not (src / "local").is_dir():
+            raise ValueError("Missing local engine distribution")
+        engines["local"] = executable.lower()
+    for name, executable in engines.items():
         folder = src / name
         if not folder.exists():
             continue
@@ -42,7 +62,9 @@ def stage(src, dst):
         selected += 1
         print(f"Staged {name}: i386 candidate (runtime not verified)")
     if not selected:
-        raise ValueError(f"No nethack, brogue or angband distribution in {src}")
+        raise ValueError(f"No supported engine distribution in {src}")
+    if "local" in engines:
+        (dst / "local-game.txt").write_text("\n".join(lines) + "\n", encoding="ascii")
 
 if __name__ == "__main__":
     if len(sys.argv) != 3:

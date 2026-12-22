@@ -345,11 +345,50 @@ static int draw_paddle(const struct paddle_game *g, int interactive) {
     return frame_present();
 }
 enum game_id { GAME_PADDLE, GAME_COUNTER, GAME_CROSSING, GAME_TARPIT, GAME_BRICKS,
-    GAME_INVADERS, GAME_ROGUE, GAME_DEPTHS, GAME_NETHACK, GAME_BROGUE, GAME_ANGBAND, GAME_MENU };
+    GAME_INVADERS, GAME_ROGUE, GAME_DEPTHS, GAME_NETHACK, GAME_BROGUE, GAME_ANGBAND, GAME_LOCAL, GAME_MENU };
 static const char *const game_names[] = {"packet-paddle", "the-counter", "packet-crossing", "block-tarpit",
     "brute-force-bricks", "port-invaders", "rogue-access", "the-depths","nethack","brogue-ce","angband"};
 static const char *const game_titles[] = {"Packet Paddle","The Counter","Packet Crossing","Block Tarpit",
     "Brute Force Bricks","Port Invaders","Rogue Access","The Depths","NetHack","Brogue CE","Angband"};
+/* A user-supplied, local-only menu entry. No shell or command arguments. */
+static char local_name[40],local_title[48],local_path[1024];
+static unsigned game_count(void){return local_name[0]?GAME_MENU:GAME_LOCAL;}
+static const char *game_name(unsigned i){return i==GAME_LOCAL?local_name:game_names[i];}
+static const char *game_title(unsigned i){return i==GAME_LOCAL?local_title:game_titles[i];}
+static int local_line(FILE *f,char *buf,size_t size){
+    if(!fgets(buf,(int)size,f))return 0;
+    size_t n=strlen(buf);
+    if(!n||buf[n-1]!='\n')return 0;
+    buf[--n]='\0';
+    if(n&&buf[n-1]=='\r')buf[--n]='\0';
+    if(!n)return 0;
+    for(size_t i=0;i<n;++i)if((unsigned char)buf[i]<32||(unsigned char)buf[i]>126)return 0;
+    return 1;
+}
+static void load_local_game(void){
+    const char *config=getenv("FAIL2PLAY_LOCAL_GAME_CONFIG");
+    if(!config||!*config){
+#ifdef _WIN32
+        config="C:\\Fail2Play\\engines\\local-game.txt";
+#else
+        config="/usr/local/etc/fail2play.local-game";
+#endif
+    }
+    FILE *f=fopen(config,"r");if(!f)return;
+    int valid=local_line(f,local_name,sizeof local_name)&&
+        local_line(f,local_title,sizeof local_title)&&local_line(f,local_path,sizeof local_path)&&
+        fgetc(f)==EOF&&!ferror(f);
+    fclose(f);
+    for(const char *c=local_name;valid&&*c;++c)
+        if(!((*c>='a'&&*c<='z')||(*c>='0'&&*c<='9')||*c=='-'))valid=0;
+    for(unsigned i=0;i<GAME_LOCAL&&valid;++i)if(!strcmp(local_name,game_names[i]))valid=0;
+#ifdef _WIN32
+    if(strlen(local_path)<3||local_path[1]!=':'||(local_path[2]!='\\'&&local_path[2]!='/')||strchr(local_path,'"'))valid=0;
+#else
+    if(local_path[0]!='/')valid=0;
+#endif
+    if(!valid){local_name[0]='\0';fprintf(stderr,"Invalid local game configuration: %s\n",config);}
+}
 struct keys { unsigned escape, parameters; struct bb_actions bricks; struct iv_action invaders;
     unsigned char command; int64_t fire_until; };
 
@@ -1086,6 +1125,7 @@ static int engine_exists(const char *path){
 #endif
 }
 static const char *engine_path(enum game_id game){
+    if(game==GAME_LOCAL)return local_name[0]&&engine_exists(local_path)?local_path:NULL;
     if(game<GAME_NETHACK||game>GAME_ANGBAND)return NULL;
     unsigned i=(unsigned)(game-GAME_NETHACK);
     const char *override=getenv(engine_vars[i]);
@@ -1096,8 +1136,9 @@ static const char *engine_path(enum game_id game){
 static int run_engine(enum game_id game){
     const char *path=engine_path(game);restore();
     if(!path){
-        fprintf(stderr,"%s: native engine not installed. Set %s to its absolute executable path.\n",
-                game_titles[game],engine_vars[game-GAME_NETHACK]);
+        if(game==GAME_LOCAL)fprintf(stderr,"%s: local native engine not installed at %s.\n",local_title,local_path);
+        else fprintf(stderr,"%s: native engine not installed. Set %s to its absolute executable path.\n",
+                game_title(game),engine_vars[game-GAME_NETHACK]);
         return 2;
     }
 #ifdef _WIN32
@@ -1127,13 +1168,14 @@ static int draw_menu(unsigned selected,int interactive){
     if(frame_begin(interactive)<0)return -1;
     frame_line("FAIL2PLAY | LOCAL GAMES");
     frame_line("");
-    for(unsigned i=0;i<GAME_MENU;++i){
+    for(unsigned i=0;i<game_count();++i){
         char hot=i<9?(char)('1'+i):(char)('A'+i-9);
-        frame_printf("%c %c. %-23s%s\n",i==selected?'>':' ',hot,game_titles[i],
+        frame_printf("%c %c. %-23s%s\n",i==selected?'>':' ',hot,game_title(i),
             i>=GAME_NETHACK?(engine_path((enum game_id)i)?" [native engine]":" [install native engine]"):"");
     }
     frame_line("");
-    frame_line("1-9 / A / B select | Up/Down + Enter launch | Q quit");
+    frame_line(local_name[0]?"1-9 / A-C select | Up/Down + Enter launch | Q quit":
+        "1-9 / A / B select | Up/Down + Enter launch | Q quit");
     return frame_present();
 }
 static int choose_game(int interactive,enum game_id *game){
@@ -1144,14 +1186,15 @@ static int choose_game(int interactive,enum game_id *game){
         enum move m=MOVE_NONE;keys.command=0;
         int status=collect(now+150,&keys,GAME_MENU,&m);
         if(status)return status;
-        if(m==MOVE_UP)selected=(selected+GAME_MENU-1)%GAME_MENU;
-        else if(m==MOVE_DOWN)selected=(selected+1)%GAME_MENU;
+        if(m==MOVE_UP)selected=(selected+game_count()-1)%game_count();
+        else if(m==MOVE_DOWN)selected=(selected+1)%game_count();
         else if(m==MOVE_COMMAND){
             unsigned char k=keys.command;
             if(k=='0')return 1;
             if(k>='1'&&k<='9')selected=(unsigned)(k-'1');
             else if(k=='a'||k=='A')selected=9;
             else if(k=='b'||k=='B')selected=10;
+            else if((k=='c'||k=='C')&&local_name[0])selected=GAME_LOCAL;
             else if(k!='\r'&&k!='\n'&&k!=' ')continue;
             *game=(enum game_id)selected;frame_leave();return 0;
         }else continue;
@@ -1165,17 +1208,18 @@ int main(int argc, char **argv) {
         fputs("C port is local-only until confinement and transport are verified.\n", stderr);
         return 1;
     }
+    load_local_game();
     enum game_id game = GAME_PADDLE;
     if (argc == 2 && !strcmp(argv[1], "--today")) { puts(game_names[game]); return 0; }
     if (argc == 2 && !strcmp(argv[1], "--list")) {
-        for (unsigned i = 0; i < sizeof game_names/sizeof game_names[0]; ++i) puts(game_names[i]);
+        for (unsigned i = 0; i < game_count(); ++i) puts(game_name(i));
         return 0;
     }
     if (argc == 3 && !strcmp(argv[1], "--game")) {
         unsigned i;
-        for (i = 0; i < sizeof game_names/sizeof game_names[0]; ++i)
-            if (!strcmp(argv[2], game_names[i])) break;
-        if (i == sizeof game_names/sizeof game_names[0]) {
+        for (i = 0; i < game_count(); ++i)
+            if (!strcmp(argv[2], game_name(i))) break;
+        if (i == game_count()) {
             fputs("Unknown game; use --list.\n", stderr); return 2;
         }
         game = (enum game_id)i;
